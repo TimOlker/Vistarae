@@ -7,6 +7,16 @@
 
 ---
 
+## Clarifications
+
+### Session 2026-11-20
+
+- Q: When updating primary address fields in Bulk Edit, how should the system handle each POI's existing GPS coordinates? → A: Update only the textual address fields and preserve existing GPS coordinates intact without triggering re-geocoding.
+- Q: When specifying a visited date in Bulk Edit, how should the system update POIs that already have visited dates? → A: Append the date to each selected POI's existing visited_dates list (if not already present), preserving trip history.
+- Q: On CSV import with a list assigned, if an imported POI updates an existing POI, should that existing POI also be linked to the list? → A: Yes, associate both newly created POIs and updated existing POIs with the assigned list so the full list collection is complete.
+
+---
+
 ## User Scenarios & Testing _(mandatory)_
 
 ### User Story 1 - POI Creation Source & Timestamp Tracking (Priority: P1) 🎯 MVP
@@ -114,7 +124,7 @@ All requirements below follow strict EARS syntax.
 - **[REQ-SRC-003]** _State-Driven_: While saving a POI with `source_type` of `Manual`, the system shall set the source origin details to null or empty.
 - **[REQ-SRC-004]** _Ubiquitous_: The system shall record a timezone-aware creation timestamp (`created_at`) on every POI at the time of creation.
 - **[REQ-SRC-005]** _Event-Driven_: When any field on a POI is updated, the system shall automatically record a timezone-aware last-updated timestamp (`updated_at`).
-- **[REQ-LST-001]** _Event-Driven_: When a traveler initiates a CSV import, the system shall provide an option to assign all imported candidates to an existing or new List.
+- **[REQ-LST-001]** _Event-Driven_: When a traveler initiates a CSV import with a target List assigned, the system shall provide the option to assign imported candidates and shall associate both newly created POIs and updated existing matched POIs with that target List upon commit so that the imported collection is complete.
 - **[REQ-LST-002]** _Ubiquitous_: The system shall maintain a many-to-many relationship between POIs and Lists such that a single POI may belong to zero, one, or multiple Lists simultaneously.
 - **[REQ-LST-003]** _Event-Driven_: When displaying list selection options in the CSV import workbench or Explorer bulk operations modal, the system shall sort list names alphabetically.
 - **[REQ-LST-004]** _Unwanted Behaviour_: If a traveler creates a list with a name matching an existing user list (case-insensitive), then the system shall link to the existing list rather than creating a duplicate list record.
@@ -126,9 +136,9 @@ All requirements below follow strict EARS syntax.
 - **[REQ-LST-010]** _Event-Driven_: When filtering records in the POI Explorer, the system shall allow travelers to filter POIs by list membership.
 - **[REQ-GEO-001]** _Ubiquitous_: The system shall maintain dedicated address fields on the `pois` table matching the CSV import schema, specifically `street_address`, `city`, `state_province`, `admin_level_1`, `admin_level_2`, `country`, and `postal_code`.
 - **[REQ-GEO-002]** _Event-Driven_: When configuring columns in the POI Explorer table, the system shall allow travelers to toggle visibility for `street_address`, `city`, `state_province`, `admin_level_1`, `admin_level_2`, `country`, and `postal_code`.
-- **[REQ-BLK-001]** _Event-Driven_: When travelers execute a bulk edit on multiple selected POIs, the system shall allow editing primary address fields (`city`, `state_province`, `admin_level_1`, `admin_level_2`, `country`, `postal_code`).
+- **[REQ-BLK-001]** _Event-Driven_: When travelers execute a bulk edit on multiple selected POIs, the system shall allow editing primary address fields (`city`, `state_province`, `admin_level_1`, `admin_level_2`, `country`, `postal_code`), updating textual address attributes only while preserving existing GPS coordinates intact without triggering re-geocoding.
 - **[REQ-BLK-002]** _Event-Driven_: When travelers execute a bulk edit on multiple selected POIs, the system shall allow editing visit duration (`recommended_duration_hours`) and itinerary duration (`recommended_visit_days`).
-- **[REQ-BLK-003]** _Event-Driven_: When travelers execute a bulk edit on multiple selected POIs, the system shall allow appending or editing visited dates (`visited_dates`).
+- **[REQ-BLK-003]** _Event-Driven_: When travelers specify a visited date in a bulk edit, the system shall append the date to each selected POI's existing `visited_dates` list (if not already present), preserving prior trip history and updating `visit_state` accordingly without duplicating dates.
 - **[REQ-BLK-004]** _Event-Driven_: When travelers specify a tag to add in a bulk edit, the system shall add the tag to each selected POI that does not currently possess it and avoid creating duplicate tags on POIs that already have it.
 - **[REQ-BLK-005]** _Event-Driven_: When travelers specify a tag to delete in a bulk edit, the system shall remove the tag from each selected POI that possesses it and perform a no-op for POIs that do not have the tag.
 
