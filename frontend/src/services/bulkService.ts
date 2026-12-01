@@ -18,6 +18,7 @@ import { apiFetch } from "./api";
 
 export interface BulkOperationResponse {
   modified_count: number;
+  remaining_in_list_count?: number | null;
 }
 
 export interface BulkDeleteResponse {
@@ -52,6 +53,40 @@ export async function bulkDeletePois(
     method: "POST",
     body: JSON.stringify({
       poi_ids: poiIds,
+    }),
+  });
+}
+
+/**
+ * Attaches multiple POIs to one or more curated lists (REQ-LST-003, REQ-LST-006).
+ */
+export async function bulkAttachLists(
+  poiIds: string[],
+  listIds: string[],
+): Promise<BulkOperationResponse> {
+  return apiFetch<BulkOperationResponse>("/api/pois/bulk-lists", {
+    method: "POST",
+    body: JSON.stringify({
+      poi_ids: poiIds,
+      list_ids: listIds,
+      action: "attach",
+    }),
+  });
+}
+
+/**
+ * Detaches multiple POIs from one or more curated lists, returning remaining count (REQ-LST-006, REQ-LST-007).
+ */
+export async function bulkDetachLists(
+  poiIds: string[],
+  listIds: string[],
+): Promise<BulkOperationResponse> {
+  return apiFetch<BulkOperationResponse>("/api/pois/bulk-lists", {
+    method: "POST",
+    body: JSON.stringify({
+      poi_ids: poiIds,
+      list_ids: listIds,
+      action: "detach",
     }),
   });
 }

@@ -107,6 +107,8 @@ async def test_batch_edit_candidates_updates_location_and_date() -> None:
         date_visited="2024-04-12",
         add_tag=None,
         remove_tag=None,
+        no_address=None,
+        no_websites=None,
     )
 
 

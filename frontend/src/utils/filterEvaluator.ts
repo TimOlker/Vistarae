@@ -16,6 +16,7 @@
 
 import type { QueryGroup, RuleClause } from "../types/filter";
 import type { POIMapFeature } from "../types/map";
+import { getPOIMissingFields } from "./poiAudit";
 
 /**
  * Evaluates a single leaf RuleClause against a POI feature in-memory.
@@ -173,6 +174,76 @@ export function evaluateRuleClause(
       const hasTag = tags.includes(targetTag);
       if (op === "has_tag" || op === "contains") return hasTag;
       if (op === "lacks_tag") return !hasTag;
+      return true;
+    }
+
+    case "audit_status": {
+      const target = String(value ?? "").toLowerCase();
+      const missing = getPOIMissingFields(poi);
+      let matches = false;
+      if (target === "complete") {
+        matches = missing.length === 0;
+      } else if (target === "needs_action") {
+        matches = missing.length > 0;
+      } else if (target === "missing_address") {
+        matches = missing.includes("Address");
+      } else if (target === "missing_websites") {
+        matches = missing.includes("Websites");
+      } else if (target === "missing_photo") {
+        matches = missing.includes("Photo");
+      } else if (target === "missing_location") {
+        matches = missing.includes("Location");
+      } else {
+        matches = true;
+      }
+      if (op === "not_equals" || op === "!=") {
+        return !matches;
+      }
+      return matches;
+    }
+
+    case "date_added":
+    case "created_at": {
+      const createdRaw = poi.created_at || (poi as any).created_at;
+      if (!createdRaw) return true;
+      const createdTime = new Date(createdRaw).getTime();
+      if (isNaN(createdTime)) return true;
+
+      if (op === "preset") {
+        const presetVal = String(value ?? "").toLowerCase();
+        const now = Date.now();
+        if (presetVal === "all_time") return true;
+        if (presetVal === "today") {
+          const startOfToday = new Date();
+          startOfToday.setHours(0, 0, 0, 0);
+          return createdTime >= startOfToday.getTime();
+        }
+        if (presetVal === "last_7_days") {
+          return createdTime >= now - 7 * 24 * 60 * 60 * 1000;
+        }
+        if (presetVal === "last_30_days") {
+          return createdTime >= now - 30 * 24 * 60 * 60 * 1000;
+        }
+        return true;
+      }
+
+      const targetDate = new Date(String(value ?? ""));
+      const targetTime = targetDate.getTime();
+      if (isNaN(targetTime)) return true;
+
+      if (op === "after" || op === ">=" || op === ">") {
+        return createdTime >= targetTime;
+      }
+      if (op === "before" || op === "<=" || op === "<") {
+        const endOfDay = new Date(targetDate);
+        endOfDay.setHours(23, 59, 59, 999);
+        return createdTime <= endOfDay.getTime();
+      }
+      if (op === "equals" || op === "=") {
+        const createdDateStr = new Date(createdTime).toISOString().slice(0, 10);
+        const targetDateStr = String(value).slice(0, 10);
+        return createdDateStr === targetDateStr;
+      }
       return true;
     }
 

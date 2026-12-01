@@ -178,4 +178,147 @@ describe("BulkOperationsModal (T-031 / REQ-MAIN-027 to REQ-MAIN-034)", () => {
       expect(onClose).toHaveBeenCalledTimes(1);
     });
   });
+
+  it("submits add_to_list action with selected list", async () => {
+    const onEdit = vi.fn().mockResolvedValue(undefined);
+    const onClose = vi.fn();
+    const lists = [
+      { id: "list-1", title: "Tokyo Cafes" },
+      { id: "list-2", title: "Kyoto Temples" },
+    ];
+
+    render(
+      <BulkOperationsModal
+        isOpen={true}
+        onClose={onClose}
+        selectedPoiIds={["poi-1", "poi-2"]}
+        mode="edit"
+        availableLists={lists}
+        onConfirmEdit={onEdit}
+        onConfirmDelete={vi.fn()}
+      />,
+    );
+
+    const select = screen.getByTestId("bulk-operation-type-select");
+    fireEvent.change(select, { target: { value: "add_to_list" } });
+
+    const listSelect = screen.getByTestId("bulk-list-select");
+    fireEvent.change(listSelect, { target: { value: "list-2" } });
+
+    const submitBtn = screen.getByTestId("confirm-bulk-action-btn");
+    fireEvent.click(submitBtn);
+
+    await waitFor(() => {
+      expect(onEdit).toHaveBeenCalledWith("add_to_list", { list_id: "list-2" });
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("submits remove_from_list and shows prompt when list becomes empty (REQ-LST-008)", async () => {
+    const onEdit = vi.fn().mockResolvedValue({ remaining_in_list_count: 0 });
+    const onDeleteList = vi.fn().mockResolvedValue(undefined);
+    const onClose = vi.fn();
+    const lists = [{ id: "list-1", title: "Tokyo Cafes" }];
+
+    render(
+      <BulkOperationsModal
+        isOpen={true}
+        onClose={onClose}
+        selectedPoiIds={["poi-1"]}
+        mode="edit"
+        availableLists={lists}
+        onConfirmEdit={onEdit}
+        onConfirmDelete={vi.fn()}
+        onDeleteList={onDeleteList}
+      />,
+    );
+
+    const select = screen.getByTestId("bulk-operation-type-select");
+    fireEvent.change(select, { target: { value: "remove_from_list" } });
+
+    const listSelect = screen.getByTestId("bulk-list-select");
+    fireEvent.change(listSelect, { target: { value: "list-1" } });
+
+    const submitBtn = screen.getByTestId("confirm-bulk-action-btn");
+    fireEvent.click(submitBtn);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("empty-list-delete-prompt")).toBeDefined();
+    });
+
+    const deleteEmptyBtn = screen.getByTestId("confirm-delete-empty-list-btn");
+    fireEvent.click(deleteEmptyBtn);
+
+    await waitFor(() => {
+      expect(onDeleteList).toHaveBeenCalledWith("list-1");
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("submits multi_field batch update with all fields (REQ-BLK-001)", async () => {
+    const onEdit = vi.fn().mockResolvedValue(undefined);
+    const onClose = vi.fn();
+
+    render(
+      <BulkOperationsModal
+        isOpen={true}
+        onClose={onClose}
+        selectedPoiIds={["poi-1", "poi-2"]}
+        mode="edit"
+        onConfirmEdit={onEdit}
+        onConfirmDelete={vi.fn()}
+      />,
+    );
+
+    const select = screen.getByTestId("bulk-operation-type-select");
+    fireEvent.change(select, { target: { value: "multi_field" } });
+
+    expect(screen.getByTestId("bulk-multi-field-form")).toBeDefined();
+
+    fireEvent.change(screen.getByTestId("bulk-mf-street-address"), {
+      target: { value: "123 Main St" },
+    });
+    fireEvent.change(screen.getByTestId("bulk-mf-city"), {
+      target: { value: "Kyoto" },
+    });
+    fireEvent.change(screen.getByTestId("bulk-mf-country"), {
+      target: { value: "Japan" },
+    });
+    fireEvent.change(screen.getByTestId("bulk-mf-duration"), {
+      target: { value: "2.5" },
+    });
+    fireEvent.change(screen.getByTestId("bulk-mf-days"), {
+      target: { value: "1" },
+    });
+    fireEvent.change(screen.getByTestId("bulk-mf-visited-date"), {
+      target: { value: "2026-05-15" },
+    });
+    fireEvent.change(screen.getByTestId("bulk-mf-add-tag"), {
+      target: { value: "must-see" },
+    });
+    fireEvent.change(screen.getByTestId("bulk-mf-delete-tag"), {
+      target: { value: "draft" },
+    });
+
+    const submitBtn = screen.getByTestId("confirm-bulk-action-btn");
+    fireEvent.click(submitBtn);
+
+    await waitFor(() => {
+      expect(onEdit).toHaveBeenCalledWith("multi_field", {
+        street_address: "123 Main St",
+        city: "Kyoto",
+        state_province: null,
+        admin_level_1: null,
+        admin_level_2: null,
+        country: "Japan",
+        postal_code: null,
+        recommended_duration_hours: 2.5,
+        recommended_visit_days: 1,
+        visited_date: "2026-05-15",
+        add_tag: "must-see",
+        delete_tag: "draft",
+      });
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+  });
 });

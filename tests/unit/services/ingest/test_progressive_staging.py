@@ -8,8 +8,7 @@ from decimal import Decimal
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from vistarae_core.domain.entities import IngestCandidate, User
-from vistarae_core.domain.value_objects import IngestDisposition, IngestJobStatus
+from vistarae_core.domain.value_objects import IngestJobStatus
 from vistarae_core.schemas.poi_export import POIExportRecord
 from vistarae_core.schemas.scraping import DeduplicationVerdictSchema
 
@@ -173,9 +172,24 @@ async def test_stage_records_progressive_handles_row_failure_resiliently(
     )
 
     records = [
-        POIExportRecord(poi_name="Place 0", latitude=Decimal("37.1"), longitude=Decimal("-122.1"), photo_directory=""),
-        POIExportRecord(poi_name="Corrupt Place 1", latitude=Decimal("37.2"), longitude=Decimal("-122.2"), photo_directory=""),
-        POIExportRecord(poi_name="Place 2", latitude=Decimal("37.3"), longitude=Decimal("-122.3"), photo_directory=""),
+        POIExportRecord(
+            poi_name="Place 0",
+            latitude=Decimal("37.1"),
+            longitude=Decimal("-122.1"),
+            photo_directory="",
+        ),
+        POIExportRecord(
+            poi_name="Corrupt Place 1",
+            latitude=Decimal("37.2"),
+            longitude=Decimal("-122.2"),
+            photo_directory="",
+        ),
+        POIExportRecord(
+            poi_name="Place 2",
+            latitude=Decimal("37.3"),
+            longitude=Decimal("-122.3"),
+            photo_directory="",
+        ),
     ]
 
     await staging_service.stage_records_progressive(
@@ -198,4 +212,3 @@ async def test_stage_records_progressive_handles_row_failure_resiliently(
     mock_ingest_repo.update_job_status.assert_awaited_once_with(
         job_id, user_id, IngestJobStatus.COMPLETED
     )
-

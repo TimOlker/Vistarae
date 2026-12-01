@@ -30,8 +30,10 @@ from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from vistarae_core.adapters.db.session import get_db_session
+from vistarae_core.adapters.db.tables import POIListTable
 from vistarae_core.domain.entities import POI, TagEntity, User
 from vistarae_core.domain.exceptions import (
     CyclicHierarchyError,
@@ -48,8 +50,9 @@ from vistarae_core.domain.value_objects import (
 )
 from vistarae_core.ports.embedding import IEmbeddingPort
 from vistarae_core.ports.geocoding import IGeocodingPort
-from vistarae_core.ports.repositories import IPOIRepository, ITagRepository
+from vistarae_core.ports.repositories import IListRepository, IPOIRepository, ITagRepository
 from vistarae_core.schemas.poi import (
+    BulkOperationResponse,
     POICreateRequest,
     POIListResponse,
     POIQueryRequest,
@@ -68,6 +71,7 @@ from services.poi.dependencies import (
     get_current_user,
     get_embedding_port,
     get_geocoding_port,
+    get_list_repo,
     get_poi_repo,
     get_tag_repo,
 )
@@ -113,11 +117,23 @@ def _poi_to_response(poi: POI, tags: list[TagEntity] | None = None) -> POIRespon
         reason_to_visit=getattr(poi, "reason_to_visit", None),
         addresses=poi.addresses or [],
         address=address,
+        street_address=getattr(poi, "street_address", None),
         city=city,
+        state_province=getattr(poi, "state_province", None),
+        postal_code=getattr(poi, "postal_code", None),
+        country=getattr(poi, "country", None),
+        country_code=getattr(poi, "country_code", "US") or "US",
+        admin_level_1=getattr(poi, "admin_level_1", None),
+        admin_level_2=getattr(poi, "admin_level_2", None),
+        locality=getattr(poi, "locality", None),
         states=states,
         countries=countries,
         official_url=poi.official_url,
         wiki_url=poi.wiki_url,
+        hero_image_url=getattr(
+            poi, "hero_image_url", "https://images.unsplash.com/photo-1488646953014-85cb44e25828"
+        )
+        or "https://images.unsplash.com/photo-1488646953014-85cb44e25828",
         related_websites=poi.related_websites or [],
         image_urls=poi.image_urls,
         directory_paths=poi.directory_paths,
@@ -174,11 +190,16 @@ async def list_pois(
     state: str | None = Query(default=None, description="State/province JSONB containment"),
     country: str | None = Query(default=None, description="Country JSONB containment"),
     visit_state: VisitState | None = Query(default=None),
+    audit_status: str | None = Query(
+        default=None,
+        enum=["all", "complete", "needs_action", "missing_address", "missing_websites"],
+        description="Completeness audit status filter (REQ-AUD-004)",
+    ),
     hierarchy: str = Query(default="all", enum=["all", "root_only", "children_only"]),
     parent_id: UUID | None = Query(default=None),
     q: str | None = Query(default=None, description="Text filter for name/address"),
     semantic_q: str | None = Query(default=None, description="Natural language semantic search"),
-    limit: int = Query(default=50, ge=1, le=200),
+    limit: int = Query(default=50, ge=1, le=5000),
     offset: int = Query(default=0, ge=0),
     current_user: User = Depends(get_current_user),
     poi_repo: IPOIRepository = Depends(get_poi_repo),
@@ -214,6 +235,7 @@ async def list_pois(
         parent_id=parent_id,
         text_query=q,
         semantic_vector=semantic_vector,
+        audit_status=audit_status,
         limit=limit,
         offset=offset,
     )
@@ -347,7 +369,11 @@ async def create_poi(
         description=req.description,
         reason_to_visit=req.reason_to_visit,
         address=address,
+        street_address=req.street_address,
         city=city,
+        state_province=req.state_province,
+        postal_code=req.postal_code,
+        country=req.country,
         states=states,
         countries=countries,
         addresses=addresses,
@@ -355,6 +381,7 @@ async def create_poi(
         source_value=source_value,
         official_url=req.official_url,
         wiki_url=req.wiki_url,
+        hero_image_url=req.hero_image_url,
         related_websites=getattr(req, "related_websites", None) or [],
         image_urls=req.image_urls,
         visit_state=req.visit_state,
@@ -366,7 +393,12 @@ async def create_poi(
         estimated_visit_time_notes=req.estimated_visit_time_notes,
         enrichment_status=enrichment_status,
         no_address=req.no_address if not (address and address.strip()) else False,
-        no_websites=req.no_websites if not ((req.official_url and req.official_url.strip()) or getattr(req, "related_websites", None)) else False,
+        no_websites=req.no_websites
+        if not (
+            (req.official_url and req.official_url.strip())
+            or getattr(req, "related_websites", None)
+        )
+        else False,
         embedding=embedding_vector,
         embedding_md5=md5_hash,
     )
@@ -405,11 +437,16 @@ def _apply_poi_updates(poi: POI, req: POIUpdateRequest) -> None:  # noqa: C901
         "description",
         "reason_to_visit",
         "address",
+        "street_address",
         "city",
+        "state_province",
+        "postal_code",
+        "country",
         "states",
         "countries",
         "official_url",
         "wiki_url",
+        "hero_image_url",
         "image_urls",
         "directory_paths",
         "visit_state",
@@ -592,4 +629,60 @@ async def query_pois(
         total=total,
         limit=limit,
         offset=offset,
+    )
+
+
+@router.post("/pois/{poi_id}/lists/{list_id}", response_model=BulkOperationResponse)
+async def add_poi_to_list(
+    poi_id: UUID,
+    list_id: UUID,
+    current_user: User = Depends(get_current_user),
+    poi_repo: IPOIRepository = Depends(get_poi_repo),
+    list_repo: IListRepository = Depends(get_list_repo),
+) -> BulkOperationResponse:
+    """Adds a specific list membership to a single POI (REQ-LST-009)."""
+    poi = await poi_repo.get_by_id(poi_id, current_user.id)
+    if poi is None:
+        raise POINotFoundError(str(poi_id))
+
+    lst = await list_repo.get_by_id(list_id, current_user.id)
+    if lst is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"List {list_id} not found.",
+        )
+
+    count = await poi_repo.bulk_attach_lists(current_user.id, [poi_id], [list_id])
+    return BulkOperationResponse(modified_count=count)
+
+
+@router.delete("/pois/{poi_id}/lists/{list_id}", response_model=BulkOperationResponse)
+async def remove_poi_from_list(
+    poi_id: UUID,
+    list_id: UUID,
+    current_user: User = Depends(get_current_user),
+    poi_repo: IPOIRepository = Depends(get_poi_repo),
+    list_repo: IListRepository = Depends(get_list_repo),
+    session: AsyncSession = Depends(get_db_session),
+) -> BulkOperationResponse:
+    """Removes a specific list membership from a single POI (REQ-LST-009)."""
+    poi = await poi_repo.get_by_id(poi_id, current_user.id)
+    if poi is None:
+        raise POINotFoundError(str(poi_id))
+
+    lst = await list_repo.get_by_id(list_id, current_user.id)
+    if lst is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"List {list_id} not found.",
+        )
+
+    count = await poi_repo.bulk_detach_lists(current_user.id, [poi_id], [list_id])
+    stmt = select(func.count()).select_from(POIListTable).where(POIListTable.list_id == list_id)
+    res = await session.execute(stmt)
+    remaining_count = res.scalar() or 0
+
+    return BulkOperationResponse(
+        modified_count=count,
+        remaining_in_list_count=remaining_count,
     )

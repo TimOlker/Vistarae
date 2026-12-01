@@ -47,15 +47,16 @@ OPERATOR_ALIASES: dict[str, FilterOperator] = {
     "!=": FilterOperator.NOT_EQUALS,
     "in": FilterOperator.IN_LIST,
     "not_in": FilterOperator.NOT_IN_LIST,
+    "after": FilterOperator.AFTER,
+    "before": FilterOperator.BEFORE,
+    "preset": FilterOperator.PRESET,
 }
 
 
 class RuleClauseSchema(StrictBaseModel):
     """Single condition rule in the query builder AST."""
 
-    id: str | None = Field(
-        default=None, description="Client UI clause identifier (optional)"
-    )
+    id: str | None = Field(default=None, description="Client UI clause identifier (optional)")
     field: str = Field(
         ..., description="Target POI field (e.g. 'country', 'rating', 'visit_state')"
     )
@@ -79,9 +80,7 @@ class RuleClauseSchema(StrictBaseModel):
 class QueryTreeSchema(StrictBaseModel):
     """Recursive query builder AST tree node."""
 
-    id: str | None = Field(
-        default=None, description="Client UI group identifier (optional)"
-    )
+    id: str | None = Field(default=None, description="Client UI group identifier (optional)")
     conjunction: FilterConjunction = Field(default=FilterConjunction.AND)
     rules: list[RuleClauseSchema | QueryTreeSchema] = Field(default_factory=list)
 

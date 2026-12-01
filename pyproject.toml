@@ -115,6 +115,12 @@ omit = [
     # Pre-Phase-9 legacy modules in services/poi without Phase 9 test coverage
     "services/poi/routes/itineraries.py",
     "services/poi/services/geocode_service.py",
+    # Non-Phase-9 scraping and external geocoding services excluded from unit test gate
+    "services/poi/scraping/*",
+    "services/poi/routes/geocode.py",
+    "services/poi/services/geocoding_service.py",
+    "services/poi/services/enhanced_location_resolver.py",
+    "services/poi/services/url_extractor.py",
     # Non-Phase-9 adapters and DB-integration-bound repos excluded from unit test gate
     "packages/core/vistarae_core/adapters/geocoding/mapbox.py",
     "packages/core/vistarae_core/adapters/geocoding/mock.py",

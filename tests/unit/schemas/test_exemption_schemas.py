@@ -47,6 +47,7 @@ def test_poi_create_request_schema():
         name="Crater Lake",
         lon=-122.1,
         lat=42.9,
+        hero_image_url="https://example.com/crater.jpg",
         no_address=True,
         no_websites=True,
     )

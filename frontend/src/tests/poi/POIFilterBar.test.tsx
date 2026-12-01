@@ -88,5 +88,34 @@ describe("POIFilterBar", () => {
       })
     );
   });
+
+  it("renders Audit Status dropdown with all status options and dispatches onAuditStatusChange (T039 / REQ-AUD-004)", () => {
+    const handleAuditChange = vi.fn();
+    render(
+      <POIFilterBar
+        onDateAddedChange={vi.fn()}
+        auditStatusFilter="all"
+        onAuditStatusChange={handleAuditChange}
+      />
+    );
+
+    expect(screen.getByText("Audit Status:")).toBeInTheDocument();
+    const select = screen.getByTestId("audit-status-select") as HTMLSelectElement;
+    expect(select).toBeInTheDocument();
+
+    const options = select.querySelectorAll("option");
+    expect(options.length).toBe(5);
+    expect(options[0].value).toBe("all");
+    expect(options[1].value).toBe("complete");
+    expect(options[2].value).toBe("needs_action");
+    expect(options[3].value).toBe("missing_address");
+    expect(options[4].value).toBe("missing_websites");
+
+    fireEvent.change(select, { target: { value: "needs_action" } });
+    expect(handleAuditChange).toHaveBeenCalledWith("needs_action");
+
+    fireEvent.change(select, { target: { value: "missing_address" } });
+    expect(handleAuditChange).toHaveBeenCalledWith("missing_address");
+  });
 });
 

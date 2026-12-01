@@ -28,6 +28,14 @@ vi.mock("maplibre-gl", () => ({
   },
 }));
 
+vi.mock("../../components/profile/ExclusionZoneManager", () => ({
+  ExclusionZoneManager: () => <div data-testid="mock-exclusion-zone-manager" />,
+}));
+
+vi.mock("../../components/tags/TagManager", () => ({
+  TagManager: () => <div data-testid="mock-tag-manager" />,
+}));
+
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect, beforeEach } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
@@ -36,38 +44,40 @@ import { SettingsPage, normalizeScrapingDomain } from "../SettingsPage";
 const mockUpdateScrapingDomains = vi.fn();
 const mockShowToast = vi.fn();
 
+const mockPreferences = {
+  ui: {
+    theme: "light",
+    landing_page: "pois",
+    default_view_mode: "table",
+    compact_mode: false,
+    font_size: "medium",
+    sidebar_collapsed: false,
+    email_notifications: true,
+    push_notifications: false,
+    sound_effects: false,
+  },
+  poi: {
+    default_sort: "name_asc",
+    cluster_radius: 50,
+    map_language: "local",
+    pin_color_presets: {},
+  },
+  planner: {
+    pacing_mode: "BALANCED",
+    meal_interval_hours: 4.0,
+    daily_start_time: "09:00",
+    daily_end_time: "19:00",
+    default_currency: "USD",
+  },
+  validScrapingDomains: ["wikipedia.org", "tripadvisor.com"],
+  updateUI: vi.fn(),
+  updatePOI: vi.fn(),
+  updatePlanner: vi.fn(),
+  updateScrapingDomains: mockUpdateScrapingDomains,
+};
+
 vi.mock("../../context/PreferencesContext", () => ({
-  usePreferences: () => ({
-    ui: {
-      theme: "light",
-      landing_page: "pois",
-      default_view_mode: "table",
-      compact_mode: false,
-      font_size: "medium",
-      sidebar_collapsed: false,
-      email_notifications: true,
-      push_notifications: false,
-      sound_effects: false,
-    },
-    poi: {
-      default_sort: "name_asc",
-      cluster_radius: 50,
-      map_language: "local",
-      pin_color_presets: {},
-    },
-    planner: {
-      pacing_mode: "BALANCED",
-      meal_interval_hours: 4.0,
-      daily_start_time: "09:00",
-      daily_end_time: "19:00",
-      default_currency: "USD",
-    },
-    validScrapingDomains: ["wikipedia.org", "tripadvisor.com"],
-    updateUI: vi.fn(),
-    updatePOI: vi.fn(),
-    updatePlanner: vi.fn(),
-    updateScrapingDomains: mockUpdateScrapingDomains,
-  }),
+  usePreferences: () => mockPreferences,
 }));
 
 vi.mock("../../context/ToastContext", () => ({

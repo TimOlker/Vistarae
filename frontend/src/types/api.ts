@@ -1582,7 +1582,7 @@ export interface components {
              * Country
              * @description Normalized English standard country name
              */
-            country: string;
+            country?: string | null;
             /**
              * Postal Code
              * @description Postal or ZIP code
@@ -1615,6 +1615,12 @@ export interface components {
             raw_geocoding?: {
                 [key: string]: unknown;
             } | null;
+            /**
+             * Skip Address
+             * @description Flag indicating address was explicitly skipped or unavailable
+             * @default false
+             */
+            skip_address: boolean;
         };
         /**
          * BatchEditCandidatesRequest
@@ -1738,7 +1744,7 @@ export interface components {
          * @description Enumeration of supported bulk POI mutation actions.
          * @enum {string}
          */
-        BulkEditAction: "set_rating" | "add_visit_date" | "set_visit_again" | "add_tag" | "remove_tag" | "add_to_list" | "remove_from_list" | "update_address";
+        BulkEditAction: "set_rating" | "add_visit_date" | "set_visit_again" | "add_tag" | "remove_tag" | "add_to_list" | "remove_from_list" | "update_address" | "multi_field";
         /**
          * BulkEditPayload
          * @description Context-specific parameters for bulk POI mutations.
@@ -1755,6 +1761,7 @@ export interface components {
             /** List Id */
             list_id?: string | null;
             address?: components["schemas"]["BulkAddressUpdatePayload"] | null;
+            multi_field?: components["schemas"]["BulkMultiFieldPayload"] | null;
         };
         /**
          * BulkEditRequest
@@ -1901,6 +1908,12 @@ export interface components {
              */
             success_count: number;
             /**
+             * Skipped Count
+             * @description Count of candidates skipped from AI re-examination (e.g. already complete or pre-existing).
+             * @default 0
+             */
+            skipped_count: number;
+            /**
              * Issue Count
              * @description Count of candidates encountering errors.
              */
@@ -2044,6 +2057,12 @@ export interface components {
              */
             succeeded_count: number;
             /**
+             * Skipped Count
+             * @description Count of candidates skipped from AI re-examination.
+             * @default 0
+             */
+            skipped_count: number;
+            /**
              * Temporary Error Count
              * @description Count of non-fatal external issue candidates.
              */
@@ -2118,6 +2137,72 @@ export interface components {
             action: "attach" | "detach";
         };
         /**
+         * BulkMultiFieldPayload
+         * @description Parameters for multi-field bulk editing without re-geocoding.
+         */
+        BulkMultiFieldPayload: {
+            /**
+             * Street Address
+             * @description Updated street address
+             */
+            street_address?: string | null;
+            /**
+             * City
+             * @description Updated city
+             */
+            city?: string | null;
+            /**
+             * State Province
+             * @description Updated state or province
+             */
+            state_province?: string | null;
+            /**
+             * Admin Level 1
+             * @description Updated admin level 1
+             */
+            admin_level_1?: string | null;
+            /**
+             * Admin Level 2
+             * @description Updated admin level 2
+             */
+            admin_level_2?: string | null;
+            /**
+             * Country
+             * @description Updated country
+             */
+            country?: string | null;
+            /**
+             * Postal Code
+             * @description Updated postal code
+             */
+            postal_code?: string | null;
+            /**
+             * Recommended Duration Hours
+             * @description Updated recommended duration in hours
+             */
+            recommended_duration_hours?: (number | string) | null;
+            /**
+             * Recommended Visit Days
+             * @description Updated recommended visit days
+             */
+            recommended_visit_days?: number | null;
+            /**
+             * Visited Date
+             * @description Visited date to append (YYYY-MM-DD)
+             */
+            visited_date?: string | null;
+            /**
+             * Add Tag
+             * @description Tag to add idempotently
+             */
+            add_tag?: string | null;
+            /**
+             * Delete Tag
+             * @description Tag to remove safely
+             */
+            delete_tag?: string | null;
+        };
+        /**
          * BulkOperationResponse
          * @description Response payload for bulk mutations.
          */
@@ -2127,6 +2212,11 @@ export interface components {
              * @description Count of modified associations
              */
             modified_count: number;
+            /**
+             * Remaining In List Count
+             * @description Count of remaining POIs in list when action is remove_from_list
+             */
+            remaining_in_list_count?: number | null;
         };
         /**
          * BulkTagsRequest
@@ -3552,7 +3642,7 @@ export interface components {
         };
         /**
          * ListCreateRequest
-         * @description Request model for creating a curated list.
+         * @description Request payload for creating a curated POI list.
          */
         ListCreateRequest: {
             /**
@@ -3567,26 +3657,26 @@ export interface components {
             description?: string | null;
             /**
              * Is Public
-             * @description Public shareability flag
+             * @description Public list visibility flag
              * @default false
              */
             is_public: boolean;
         };
         /**
          * ListResponse
-         * @description Curated list response model.
+         * @description Detailed response model for a curated list.
          */
         ListResponse: {
             /**
              * Id
              * Format: uuid
-             * @description List unique identifier
+             * @description List unique UUID
              */
             id: string;
             /**
              * User Id
              * Format: uuid
-             * @description Owner user identifier
+             * @description Owner user UUID
              */
             user_id: string;
             /**
@@ -3601,41 +3691,41 @@ export interface components {
             description?: string | null;
             /**
              * Is Public
-             * @description Public shareability flag
+             * @description Public visibility flag
              * @default false
              */
             is_public: boolean;
             /**
              * Created At
              * Format: date-time
-             * @description Creation timestamp
+             * @description Timezone-aware creation timestamp
              */
             created_at: string;
             /**
              * Updated At
              * Format: date-time
-             * @description Last update timestamp
+             * @description Timezone-aware last updated timestamp
              */
             updated_at: string;
         };
         /**
          * ListUpdateRequest
-         * @description Request model for updating a curated list.
+         * @description Request payload for updating a curated POI list.
          */
         ListUpdateRequest: {
             /**
              * Title
-             * @description List title
+             * @description New title
              */
             title?: string | null;
             /**
              * Description
-             * @description List description
+             * @description New description
              */
             description?: string | null;
             /**
              * Is Public
-             * @description Public shareability flag
+             * @description Public visibility flag
              */
             is_public?: boolean | null;
         };
@@ -3866,6 +3956,11 @@ export interface components {
              */
             lat: number;
             /**
+             * Hero Image Url
+             * @description Hero photo URL
+             */
+            hero_image_url: string;
+            /**
              * Parent Poi Id
              * @description Optional macro-site parent UUID
              */
@@ -3891,10 +3986,25 @@ export interface components {
              */
             address?: string | null;
             /**
+             * Street Address
+             * @description Street address
+             */
+            street_address?: string | null;
+            /**
              * City
              * @description City or municipality
              */
             city?: string | null;
+            /**
+             * State Province
+             * @description State or province
+             */
+            state_province?: string | null;
+            /**
+             * Postal Code
+             * @description Postal or ZIP code
+             */
+            postal_code?: string | null;
             /**
              * Country Code
              * @description ISO 3166-1 alpha-2 country code
@@ -4124,10 +4234,30 @@ export interface components {
              */
             address?: string | null;
             /**
+             * Street Address
+             * @description Top-level street address
+             */
+            street_address?: string | null;
+            /**
              * City
              * @description City or municipality
              */
             city?: string | null;
+            /**
+             * State Province
+             * @description State or province
+             */
+            state_province?: string | null;
+            /**
+             * Postal Code
+             * @description Postal or ZIP code
+             */
+            postal_code?: string | null;
+            /**
+             * Country
+             * @description Country name
+             */
+            country?: string | null;
             /**
              * Country Code
              * @description ISO 3166-1 alpha-2 country code
@@ -4193,6 +4323,12 @@ export interface components {
             related_websites?: {
                 [key: string]: unknown;
             }[];
+            /**
+             * Hero Image Url
+             * @description Hero photo URL
+             * @default https://images.unsplash.com/photo-1488646953014-85cb44e25828
+             */
+            hero_image_url: string;
             /**
              * Image Urls
              * @description Array of image URLs
@@ -4376,10 +4512,30 @@ export interface components {
              */
             address?: string | null;
             /**
+             * Street Address
+             * @description Street address
+             */
+            street_address?: string | null;
+            /**
              * City
              * @description City or municipality
              */
             city?: string | null;
+            /**
+             * State Province
+             * @description State or province
+             */
+            state_province?: string | null;
+            /**
+             * Postal Code
+             * @description Postal or ZIP code
+             */
+            postal_code?: string | null;
+            /**
+             * Hero Image Url
+             * @description Hero photo URL
+             */
+            hero_image_url?: string | null;
             /**
              * Country Code
              * @description ISO 3166-1 alpha-2 country code

@@ -109,7 +109,7 @@ export interface ExistingPOIMarker {
   country_code?: string;
   addresses?: any[];
   image_urls?: string[];
-  hero_image_url?: string;
+  hero_image_url?: string | null;
   visited_dates?: string[];
   dates_visited?: string[];
   photo_directory?: string;

@@ -40,6 +40,7 @@ import { MultiAddressEditor, AddressRecord } from "./MultiAddressEditor";
 import { LocationFinderModal } from "./LocationFinderModal";
 import { DuplicateCollisionModal } from "./DuplicateCollisionModal";
 import { POIMergeModal } from "./POIMergeModal";
+import { fetchUserLists, attachPoiToList, detachPoiFromList, type CuratedList } from "../../services/listService";
 import {
   reverseGeocode,
   type ReverseGeocodeResponse,
@@ -105,6 +106,7 @@ export const POIEditDrawer: React.FC<POIEditDrawerProps> = ({
   const [newWebsiteUrl, setNewWebsiteUrl] = useState("");
 
   // Photos & Media
+  const [heroImageUrl, setHeroImageUrl] = useState<string>("");
   const [directoryPaths, setDirectoryPaths] = useState<string[]>([]);
   const [newDirectoryPath, setNewDirectoryPath] = useState<string>("");
   const [imageUrls, setImageUrls] = useState<string[]>([]);
@@ -137,29 +139,103 @@ export const POIEditDrawer: React.FC<POIEditDrawerProps> = ({
   const [isConfirmingDelete, setIsConfirmingDelete] = useState<boolean>(false);
   const [isDeleting, setIsDeleting] = useState<boolean>(false);
 
-  const handleApplyLocation = (
+  // Curated lists (US5 / T029)
+  const [assignedLists, setAssignedLists] = useState<CuratedList[]>([]);
+  const [availableLists, setAvailableLists] = useState<CuratedList[]>([]);
+  const [selectedAddListId, setSelectedAddListId] = useState<string>("");
+  const [isRecalculatingAddress, setIsRecalculatingAddress] = useState(false);
+
+  const handleRecalculateAddress = async (index: number = 0) => {
+    if (
+      typeof lat !== "number" ||
+      typeof lon !== "number" ||
+      isNaN(lat) ||
+      isNaN(lon) ||
+      (lat === 0 && lon === 0)
+    ) {
+      setErrorMessage("Please set valid coordinates to recalculate address.");
+      return;
+    }
+    setIsRecalculatingAddress(true);
+    setErrorMessage(null);
+    try {
+      const res = await reverseGeocode(lat, lon);
+      if (res) {
+        const newAddr: AddressRecord = {
+          street: res.street || "",
+          city: res.city || res.locality || "",
+          state_province: res.state_province || res.admin_level_1 || "",
+          admin_level_1: res.admin_level_1 || res.state_province || "",
+          admin_level_2: res.admin_level_2 || "",
+          locality: res.locality || res.city || "",
+          country: res.country || "",
+          country_code: res.country_code || "",
+          postal_code: res.postal_code || "",
+          skip_address: false,
+        };
+        setAddresses((prev) => {
+          if (prev.length === 0) {
+            return [newAddr];
+          }
+          const updated = [...prev];
+          updated[index] = {
+            ...updated[index],
+            ...newAddr,
+          };
+          return updated;
+        });
+        setNoAddress(false);
+      }
+    } catch (err: any) {
+      setErrorMessage(
+        err.message || "Failed to recalculate address from coordinates.",
+      );
+    } finally {
+      setIsRecalculatingAddress(false);
+    }
+  };
+
+  const handleApplyLocation = async (
     coords: { lat: number; lng: number },
     address?: ReverseGeocodeResponse,
   ) => {
     setLat(coords.lat);
     setLon(coords.lng);
-    if (address && address.country) {
+    let targetAddr = address;
+    if (!targetAddr || !targetAddr.country) {
+      try {
+        targetAddr = await reverseGeocode(coords.lat, coords.lng);
+      } catch {
+        // ignore
+      }
+    }
+    if (targetAddr) {
       const newAddr: AddressRecord = {
-        street: address.street || "",
-        city: address.city || "",
-        state_province: address.state_province || "",
-        country: address.country || "",
-        postal_code: address.postal_code || "",
+        street: targetAddr.street || "",
+        city: targetAddr.city || targetAddr.locality || "",
+        state_province:
+          targetAddr.state_province || targetAddr.admin_level_1 || "",
+        admin_level_1:
+          targetAddr.admin_level_1 || targetAddr.state_province || "",
+        admin_level_2: targetAddr.admin_level_2 || "",
+        locality: targetAddr.locality || targetAddr.city || "",
+        country: targetAddr.country || "",
+        country_code: targetAddr.country_code || "",
+        postal_code: targetAddr.postal_code || "",
+        skip_address: false,
       };
       setAddresses((prev) => {
-        if (
-          prev.length === 0 ||
-          (prev.length === 1 && !prev[0].country.trim())
-        ) {
+        if (prev.length === 0) {
           return [newAddr];
         }
-        return [...prev, newAddr];
+        const updated = [...prev];
+        updated[0] = {
+          ...updated[0],
+          ...newAddr,
+        };
+        return updated;
       });
+      setNoAddress(false);
     }
   };
 
@@ -196,6 +272,7 @@ export const POIEditDrawer: React.FC<POIEditDrawerProps> = ({
           city: poi.city || "",
           state_province: poi.state || "",
           country: poi.country || "",
+          skip_address: false,
         },
       ]);
     } else {
@@ -227,6 +304,8 @@ export const POIEditDrawer: React.FC<POIEditDrawerProps> = ({
     setEstimatedVisitTimeNotes(poi.estimated_visit_time_notes || "");
     setSourceType((poi as any).source_type || "Manual");
     setSourceValue((poi as any).source_value || "");
+    const initialHero = (poi as any).hero_image_url || (Array.isArray(poi.image_urls) && poi.image_urls[0]) || "";
+    setHeroImageUrl(initialHero);
 
     // Fetch full rich record from backend
     const loadFullPOI = async () => {
@@ -268,6 +347,10 @@ export const POIEditDrawer: React.FC<POIEditDrawerProps> = ({
         }
         setDirectoryPaths(fullData.directory_paths || []);
         setImageUrls(fullData.image_urls || []);
+        const fetchedHero = fullData.hero_image_url || (Array.isArray(fullData.image_urls) && fullData.image_urls[0]) || "";
+        if (fetchedHero) {
+          setHeroImageUrl(fetchedHero);
+        }
         setVisitedDates((fullData.visited_dates || []).map(String).sort());
         setWantToVisitAgain(Boolean(fullData.want_to_visit_again));
         setRating(fullData.rating || 0);
@@ -276,6 +359,11 @@ export const POIEditDrawer: React.FC<POIEditDrawerProps> = ({
             .map((t: any) => (typeof t === "string" ? t : t.slug || t.name))
             .filter(Boolean);
           setSelectedTags(fetchedTags);
+        }
+        if (fullData.lists && Array.isArray(fullData.lists)) {
+          setAssignedLists(fullData.lists);
+        } else if ((poi as any).lists && Array.isArray((poi as any).lists)) {
+          setAssignedLists((poi as any).lists);
         }
       } catch (err) {
         console.warn(
@@ -288,6 +376,15 @@ export const POIEditDrawer: React.FC<POIEditDrawerProps> = ({
     };
 
     loadFullPOI();
+    fetchUserLists()
+      .then((lists) => {
+        if (Array.isArray(lists)) {
+          setAvailableLists(lists);
+        } else {
+          setAvailableLists([]);
+        }
+      })
+      .catch(() => setAvailableLists([]));
   }, [poi, isOpen]);
 
   if (!isOpen || !poi) return null;
@@ -376,9 +473,14 @@ export const POIEditDrawer: React.FC<POIEditDrawerProps> = ({
         : "visited_do_not_return"
       : "not_visited";
 
+    const effectivePhoto =
+      heroImageUrl.trim() ||
+      (imageUrls.length > 0 ? imageUrls[0].trim() : "");
+
     return {
       ...poi,
       name: name.trim(),
+      hero_image_url: effectivePhoto,
       description: description.trim() || undefined,
       reason_to_visit: reasonToVisit.trim() || undefined,
       parent_poi_id: parentPoiId || undefined,
@@ -427,6 +529,30 @@ export const POIEditDrawer: React.FC<POIEditDrawerProps> = ({
     if (isSaving) return;
 
     setErrorMessage(null);
+
+    // Mandatory Coordinates check (REQ-INV-001)
+    if (
+      lat === null ||
+      lat === undefined ||
+      lon === null ||
+      lon === undefined ||
+      isNaN(lat) ||
+      isNaN(lon) ||
+      (lat === 0 && lon === 0)
+    ) {
+      setErrorMessage("Location coordinates (latitude and longitude) are mandatory.");
+      return;
+    }
+
+    // Mandatory Photo URL check (REQ-INV-002)
+    const effectivePhoto =
+      heroImageUrl.trim() ||
+      (imageUrls.length > 0 ? imageUrls[0].trim() : "");
+    if (!effectivePhoto) {
+      setErrorMessage("A hero photo URL is mandatory for every POI.");
+      return;
+    }
+
     setIsSaving(true);
 
     try {
@@ -453,11 +579,12 @@ export const POIEditDrawer: React.FC<POIEditDrawerProps> = ({
                 state_province: rev.state_province || "",
                 country: rev.country || "",
                 postal_code: rev.postal_code || "",
+                skip_address: false,
               };
               if (
                 activeAddresses.length === 0 ||
                 (activeAddresses.length === 1 &&
-                  !activeAddresses[0].country.trim())
+                  !activeAddresses[0]?.country?.trim())
               ) {
                 activeAddresses = [backfilled];
               } else {
@@ -521,6 +648,7 @@ export const POIEditDrawer: React.FC<POIEditDrawerProps> = ({
 
       const payload: POIUpdateRequest = {
         name: name.trim(),
+        hero_image_url: effectivePhoto,
         description: description.trim() || undefined,
         reason_to_visit: reasonToVisit.trim() || undefined,
         parent_poi_id: parentPoiId || undefined,
@@ -538,6 +666,8 @@ export const POIEditDrawer: React.FC<POIEditDrawerProps> = ({
           : null,
         recommended_visit_days: recommendedVisitDays || 1,
         estimated_visit_time_notes: estimatedVisitTimeNotes.trim() || undefined,
+        no_address: noAddress,
+        no_websites: noWebsites,
         source_type: validSourceType,
         source_value: sourceValue.trim() || undefined,
         official_url: relatedWebsites.find((s) => s.name.toLowerCase().includes("official"))?.url || undefined,
@@ -584,6 +714,7 @@ export const POIEditDrawer: React.FC<POIEditDrawerProps> = ({
       onSave({
         ...poi,
         name: updated.name,
+        hero_image_url: updated.hero_image_url || effectivePhoto,
         canonical_lat: finalLat,
         canonical_lng: finalLng,
         render_lat: finalLat,
@@ -638,7 +769,7 @@ export const POIEditDrawer: React.FC<POIEditDrawerProps> = ({
   return (
     <div
       className="poi-drawer-overlay fade-in"
-      onClick={onClose}
+      data-testid="poi-drawer-overlay"
       style={{
         position: "fixed",
         top: 0,
@@ -784,6 +915,105 @@ export const POIEditDrawer: React.FC<POIEditDrawerProps> = ({
                 required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
+                style={{
+                  width: "100%",
+                  padding: "8px 12px",
+                  borderRadius: "var(--radius-md, 8px)",
+                  border: "1px solid var(--border-color, #e2e8f0)",
+                  fontSize: "13px",
+                  background: "var(--bg-surface, #ffffff)",
+                  color: "var(--text-primary, #0f172a)",
+                }}
+              />
+            </div>
+
+            {/* Hero Photo Card (displayed directly after POI Name) */}
+            <div
+              data-testid="edit-poi-hero-photo-card"
+              style={{
+                padding: "12px",
+                borderRadius: "var(--radius-md, 8px)",
+                border: "1px solid var(--border-color, #e2e8f0)",
+                background: "var(--bg-card, #ffffff)",
+                display: "flex",
+                flexDirection: "column",
+                gap: "8px",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                <label
+                  style={{
+                    fontSize: "12px",
+                    fontWeight: 700,
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "6px",
+                    color: "var(--text-secondary, #475569)",
+                  }}
+                >
+                  <ImageIcon size={14} style={{ color: "var(--accent, #2563eb)" }} />
+                  Hero Photo <span style={{ color: "var(--danger, #ef4444)" }}>*</span>
+                </label>
+              </div>
+              {heroImageUrl.trim() ? (
+                <div
+                  style={{
+                    width: "100%",
+                    height: "160px",
+                    borderRadius: "6px",
+                    overflow: "hidden",
+                    background: "#0f172a",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    position: "relative",
+                  }}
+                >
+                  <img
+                    src={heroImageUrl.trim()}
+                    alt={name || "POI hero preview"}
+                    data-testid="edit-poi-hero-image-preview"
+                    style={{
+                      width: "100%",
+                      height: "100%",
+                      objectFit: "cover",
+                    }}
+                    onError={(e) => {
+                      (e.currentTarget as HTMLImageElement).style.display = "none";
+                    }}
+                  />
+                </div>
+              ) : (
+                <div
+                  style={{
+                    padding: "16px",
+                    borderRadius: "6px",
+                    background: "var(--bg-muted, #f8fafc)",
+                    border: "1px dashed var(--border-color, #cbd5e1)",
+                    textAlign: "center",
+                    color: "var(--text-muted, #94a3b8)",
+                    fontSize: "12px",
+                  }}
+                >
+                  No hero photo selected. A hero photo URL is mandatory.
+                </div>
+              )}
+              <input
+                type="text"
+                data-testid="edit-poi-hero-image-url"
+                placeholder="https://example.com/photo.jpg"
+                value={heroImageUrl}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setHeroImageUrl(val);
+                  if (val.trim()) {
+                    if (imageUrls.length === 0) {
+                      setImageUrls([val.trim()]);
+                    } else if (!imageUrls.includes(val.trim())) {
+                      setImageUrls([val.trim(), ...imageUrls.filter((u) => u !== heroImageUrl.trim())]);
+                    }
+                  }
+                }}
                 style={{
                   width: "100%",
                   padding: "8px 12px",
@@ -1078,6 +1308,8 @@ export const POIEditDrawer: React.FC<POIEditDrawerProps> = ({
                   setNoAddress(false);
                 }
               }}
+              onRecalculateAddress={handleRecalculateAddress}
+              isRecalculating={isRecalculatingAddress}
             />
 
             {/* Section 6: Recommended Duration */}
@@ -1456,6 +1688,28 @@ export const POIEditDrawer: React.FC<POIEditDrawerProps> = ({
                   />
                 </div>
               </div>
+              {(poi?.created_at || (poi as any)?.createdAt) && (
+                <div
+                  style={{
+                    display: "flex",
+                    gap: "16px",
+                    marginTop: "8px",
+                    paddingTop: "6px",
+                    borderTop: "1px dashed var(--border-color, #e2e8f0)",
+                    fontSize: "11px",
+                    color: "var(--text-muted, #64748b)",
+                  }}
+                >
+                  <span data-testid="poi-metadata-created-at">
+                    Created: {new Date(poi.created_at || (poi as any).createdAt).toLocaleString()}
+                  </span>
+                  {(poi?.updated_at || (poi as any)?.updatedAt) && (
+                    <span data-testid="poi-metadata-updated-at">
+                      Updated: {new Date(poi.updated_at || (poi as any).updatedAt).toLocaleString()}
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Section 9: Related Websites & Research */}
@@ -1932,6 +2186,138 @@ export const POIEditDrawer: React.FC<POIEditDrawerProps> = ({
               selectedTags={selectedTags}
               onChange={setSelectedTags}
             />
+
+            {/* Section 14: Curated Lists (T029 / REQ-LST-009) */}
+            <div
+              data-testid="edit-poi-curated-lists-section"
+              style={{
+                padding: "12px",
+                borderRadius: "var(--radius-md, 8px)",
+                border: "1px solid var(--border-color, #e2e8f0)",
+                background: "var(--bg-card, #ffffff)",
+              }}
+            >
+              <label
+                style={{
+                  fontSize: "12px",
+                  fontWeight: 700,
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "6px",
+                  marginBottom: "8px",
+                  color: "var(--text-secondary, #475569)",
+                }}
+              >
+                <FolderPlus size={14} style={{ color: "var(--accent, #2563eb)" }} />
+                Curated Lists ({assignedLists.length})
+              </label>
+
+              {assignedLists.length > 0 && (
+                <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", marginBottom: "8px" }}>
+                  {assignedLists.map((lst) => (
+                    <span
+                      key={lst.id}
+                      data-testid={`poi-list-badge-${lst.id}`}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "4px",
+                        padding: "3px 8px",
+                        borderRadius: "12px",
+                        background: "#eff6ff",
+                        color: "#1d4ed8",
+                        border: "1px solid #bfdbfe",
+                        fontSize: "11px",
+                        fontWeight: 600,
+                      }}
+                    >
+                      {lst.title}
+                      <button
+                        type="button"
+                        aria-label={`Remove from ${lst.title}`}
+                        data-testid={`remove-from-list-${lst.id}`}
+                        onClick={async () => {
+                          try {
+                            await detachPoiFromList(poi.id, lst.id);
+                            setAssignedLists(assignedLists.filter((l) => l.id !== lst.id));
+                          } catch (err: any) {
+                            setErrorMessage(err.message || "Failed to remove list membership");
+                          }
+                        }}
+                        style={{
+                          background: "none",
+                          border: "none",
+                          cursor: "pointer",
+                          padding: "0 2px",
+                          color: "#1d4ed8",
+                          display: "inline-flex",
+                          alignItems: "center",
+                        }}
+                      >
+                        <X size={12} />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              {(Array.isArray(availableLists) ? availableLists : []).filter((al) => !(Array.isArray(assignedLists) ? assignedLists : []).some((el) => el.id === al.id)).length > 0 && (
+                <div style={{ display: "flex", gap: "6px" }}>
+                  <select
+                    data-testid="add-to-list-select"
+                    value={selectedAddListId}
+                    onChange={(e) => setSelectedAddListId(e.target.value)}
+                    style={{
+                      flex: 1,
+                      padding: "6px 8px",
+                      borderRadius: "var(--radius-sm, 6px)",
+                      border: "1px solid var(--border-color, #e2e8f0)",
+                      fontSize: "12px",
+                    }}
+                  >
+                    <option value="">-- Add to list --</option>
+                    {(Array.isArray(availableLists) ? availableLists : [])
+                      .filter((al) => !(Array.isArray(assignedLists) ? assignedLists : []).some((el) => el.id === al.id))
+                      .sort((a, b) => a.title.localeCompare(b.title))
+                      .map((l) => (
+                        <option key={l.id} value={l.id}>
+                          {l.title}
+                        </option>
+                      ))}
+                  </select>
+                  <button
+                    type="button"
+                    data-testid="add-to-list-btn"
+                    disabled={!selectedAddListId}
+                    onClick={async () => {
+                      if (!selectedAddListId) return;
+                      const target = availableLists.find((l) => l.id === selectedAddListId);
+                      if (!target) return;
+                      try {
+                        await attachPoiToList(poi.id, selectedAddListId);
+                        setAssignedLists([...assignedLists, target]);
+                        setSelectedAddListId("");
+                      } catch (err: any) {
+                        setErrorMessage(err.message || "Failed to attach list");
+                      }
+                    }}
+                    style={{
+                      padding: "6px 12px",
+                      borderRadius: "var(--radius-sm, 6px)",
+                      background: "var(--accent, #2563eb)",
+                      color: "#ffffff",
+                      border: "none",
+                      fontSize: "11px",
+                      fontWeight: 600,
+                      cursor: selectedAddListId ? "pointer" : "not-allowed",
+                      opacity: selectedAddListId ? 1 : 0.6,
+                    }}
+                  >
+                    + Add
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Pinned Bottom Actions: Delete POI / Cancel / Save Changes (outside the scrollable container) */}
@@ -2093,18 +2479,20 @@ export const POIEditDrawer: React.FC<POIEditDrawerProps> = ({
             </div>
           </form>
         )}
-        <LocationFinderModal
-          isOpen={isLocationFinderOpen}
-          initialLat={lat}
-          initialLng={lon}
-          initialCountry={addresses.find((a) => a.country?.trim())?.country || poi.country || undefined}
-          initialQuery={name}
-          onClose={() => setIsLocationFinderOpen(false)}
-          onApply={(coords, revAddr) => {
-            handleApplyLocation(coords, revAddr);
-            setIsLocationFinderOpen(false);
-          }}
-        />
+        {isLocationFinderOpen && (
+          <LocationFinderModal
+            isOpen={isLocationFinderOpen}
+            initialLat={lat}
+            initialLng={lon}
+            initialCountry={addresses.find((a) => a.country?.trim())?.country || poi.country || undefined}
+            initialQuery={name}
+            onClose={() => setIsLocationFinderOpen(false)}
+            onApply={(coords, revAddr) => {
+              handleApplyLocation(coords, revAddr);
+              setIsLocationFinderOpen(false);
+            }}
+          />
+        )}
         <DuplicateCollisionModal
           isOpen={isDuplicateModalOpen}
           draftPoi={getCurrentDraft(addresses)}

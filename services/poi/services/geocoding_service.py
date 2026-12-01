@@ -31,6 +31,7 @@ import hashlib
 import json
 import logging
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import httpx
 from vistarae_core.adapters.geocoding.rate_limiter import TokenBucketRateLimiter
@@ -201,7 +202,10 @@ class GeocodingService:
 
         # 3b. Enhanced location resolution fallback if Nominatim missed (Wikipedia, Wikidata, Gemini)
         if lat is None or lon is None:
-            logger.info("MSG   |-> Nominatim miss for query='%s'; attempting enhanced location resolution", query)
+            logger.info(
+                "MSG   |-> Nominatim miss for query='%s'; attempting enhanced location resolution",
+                query,
+            )
             try:
                 candidates = await self._enhanced_resolver.resolve_canonical_poi(
                     query, country_hint=inferred_country
@@ -229,30 +233,44 @@ class GeocodingService:
                                     admin_level_1=rev.state_province,
                                     admin_level_2=rev.city,
                                     locality=rev.city,
-                                    raw_geocoding={"resolved_name": cand.canonical_name, "source": cand.source},
+                                    raw_geocoding={
+                                        "resolved_name": cand.canonical_name,
+                                        "source": cand.source,
+                                    },
                                 )
                             )
                         except Exception as rev_err:
                             logger.debug("Reverse geocode for candidate failed: %s", rev_err)
                         break
-                    elif cand.canonical_name and cand.canonical_name.strip().lower() != query.strip().lower():
+                    elif (
+                        cand.canonical_name
+                        and cand.canonical_name.strip().lower() != query.strip().lower()
+                    ):
                         await self._rate_limiter.acquire()
                         sub_q = (
                             f"{cand.canonical_name}, {cand.country}"
                             if cand.country
                             else cand.canonical_name
                         )
-                        logger.info("MSG   |-> Re-querying Nominatim with canonical name: '%s'", sub_q)
+                        logger.info(
+                            "MSG   |-> Re-querying Nominatim with canonical name: '%s'", sub_q
+                        )
                         sub_params = {**params, "q": sub_q}
                         try:
                             if self._client is not None:
                                 sub_resp = await self._client.get(
-                                    url, params=sub_params, headers=headers, timeout=self._timeout_seconds
+                                    url,
+                                    params=sub_params,
+                                    headers=headers,
+                                    timeout=self._timeout_seconds,
                                 )
                             else:
                                 async with httpx.AsyncClient() as client:
                                     sub_resp = await client.get(
-                                        url, params=sub_params, headers=headers, timeout=self._timeout_seconds
+                                        url,
+                                        params=sub_params,
+                                        headers=headers,
+                                        timeout=self._timeout_seconds,
                                     )
                             if sub_resp.status_code == 200:
                                 sub_results = sub_resp.json()
@@ -280,7 +298,9 @@ class GeocodingService:
                                     )
                                     break
                         except Exception as sub_err:
-                            logger.debug("Nominatim canonical query '%s' failed: %s", sub_q, sub_err)
+                            logger.debug(
+                                "Nominatim canonical query '%s' failed: %s", sub_q, sub_err
+                            )
             except Exception as res_err:
                 logger.warning("Enhanced location resolution failed for '%s': %s", query, res_err)
 
@@ -350,7 +370,10 @@ class GeocodingService:
             await self._cache_repo.set(entry)
 
             # If resolved canonical name is distinct from query, cache under canonical hash too
-            if resolved_canonical_name and resolved_canonical_name.strip().lower() != query.strip().lower():
+            if (
+                resolved_canonical_name
+                and resolved_canonical_name.strip().lower() != query.strip().lower()
+            ):
                 canonical_hash = compute_query_hash(resolved_canonical_name)
                 canonical_entry = GeocodingCacheEntry(
                     query_hash=canonical_hash,

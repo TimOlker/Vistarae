@@ -215,25 +215,8 @@ async def upload_csv(  # noqa: C901
     if target_list_name and target_list_name.strip() and not target_list_id:
         clean_name = target_list_name.strip()
         try:
-            user_lists = await list_repo.list_by_user(user.id)
-            matched = next(
-                (lst for lst in user_lists if lst.title.strip().lower() == clean_name.lower()),
-                None,
-            )
-            if matched:
-                target_list_id = matched.id
-            else:
-                from vistarae_core.domain.entities import ListEntity
-
-                new_list = ListEntity(
-                    id=uuid.uuid4(),
-                    user_id=user.id,
-                    title=clean_name,
-                    description=f"Imported from {file.filename or 'CSV'}",
-                    is_public=False,
-                )
-                created_list = await list_repo.create(new_list)
-                target_list_id = created_list.id
+            resolved_list, _ = await list_repo.get_or_create_by_title(user.id, clean_name)
+            target_list_id = resolved_list.id
         except Exception as exc:
             import logging
 
@@ -545,6 +528,19 @@ async def upload_flexible(
         records = await staging_service.resolve_unapproved_tags(
             user.id, records, action_enum, list(unapproved_tags.keys())
         )
+
+    # Resolve target list if name specified
+    if target_list_name and target_list_name.strip() and not target_list_id:
+        clean_name = target_list_name.strip()
+        try:
+            resolved_list, _ = await list_repo.get_or_create_by_title(user.id, clean_name)
+            target_list_id = resolved_list.id
+        except Exception as exc:
+            import logging
+
+            logging.getLogger(__name__).warning(
+                "Failed resolving target list '%s': %s", clean_name, exc
+            )
 
     # Step 4: Create job and stage records
     job = IngestJob(

@@ -142,12 +142,23 @@ def test_normalize_scraping_domain() -> None:
     assert normalize_scraping_domain("www.hillmanwonders.com") == "hillmanwonders.com"
     assert normalize_scraping_domain("http://en.wikipedia.org///") == "en.wikipedia.org"
     assert normalize_scraping_domain("//atlasobscura.com/places/") == "atlasobscura.com/places"
-    assert (
-        normalize_scraping_domain("https://example.com/foo%20bar")
-        == "example.com/foo bar"
-    )
+    assert normalize_scraping_domain("https://example.com/foo%20bar") == "example.com/foo bar"
     assert normalize_scraping_domain("") == ""
     assert normalize_scraping_domain("   HTTPS://WWW.TRAVEL.COM/   ") == "travel.com"
     assert normalize_scraping_domain("'hillmanwonders.com'") == "hillmanwonders.com"
     assert normalize_scraping_domain('"hillmanwonders.com"') == "hillmanwonders.com"
 
+
+@pytest.mark.asyncio
+async def test_sqlalchemy_scraping_preferences_repo_creates_new():
+    """Verifies update_scraping_domains inserts new row if preferences row doesn't exist."""
+    from services.poi.routes.preferences import SqlAlchemyScrapingPreferencesRepository
+
+    mock_session = AsyncMock()
+    mock_session.scalar.return_value = None
+    repo = SqlAlchemyScrapingPreferencesRepository(mock_session)
+    res = await repo.update_scraping_domains(
+        UUID("11111111-1111-1111-1111-111111111111"), ["example.com"]
+    )
+    assert res == ["example.com"]
+    assert mock_session.add.called

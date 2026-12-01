@@ -25,6 +25,7 @@ enforcing:
 
 from __future__ import annotations
 
+from datetime import UTC, date, datetime
 from typing import Any
 from uuid import UUID
 
@@ -40,6 +41,22 @@ from vistarae_core.adapters.db.tables import (
 )
 from vistarae_core.domain.value_objects import FilterConjunction, FilterOperator
 from vistarae_core.schemas.filter_rule import QueryTreeSchema, RuleClauseSchema
+
+
+def _parse_date_value(value: Any) -> datetime | None:
+    """Parses date string or object into timezone-aware UTC datetime."""
+    try:
+        if isinstance(value, datetime):
+            return value
+        if isinstance(value, date):
+            return datetime.combine(value, datetime.min.time(), tzinfo=UTC)
+        raw_str = str(value or "").strip()
+        if "T" in raw_str:
+            return datetime.fromisoformat(raw_str.replace("Z", "+00:00"))
+        d = date.fromisoformat(raw_str)
+        return datetime.combine(d, datetime.min.time(), tzinfo=UTC)
+    except Exception:
+        return None
 
 
 class FilterQueryTranslator:
@@ -199,6 +216,106 @@ class FilterQueryTranslator:
             return POITable.id.not_in(tag_subquery)
         return None
 
+    def _translate_audit_status(self, op_norm: str, value: Any) -> ColumnElement[bool] | None:
+        """Translates audit_status dimension operators.
+
+        Completeness criteria:
+        - Photo: hero_image_url is not null and != ""
+        - Location: geom is not null
+        - Address: no_address = true OR street_address != "" OR addresses has elements
+        - Websites: no_websites = true OR official_url != "" OR wiki_url != "" OR related_websites has elements
+        """
+        has_photo = and_(POITable.hero_image_url.isnot(None), POITable.hero_image_url != "")
+        has_location = POITable.geom.isnot(None)
+        has_address = or_(
+            POITable.no_address.is_(True),
+            and_(POITable.street_address.isnot(None), POITable.street_address != ""),
+            and_(POITable.addresses.isnot(None), func.jsonb_array_length(POITable.addresses) > 0),
+        )
+        has_websites = or_(
+            POITable.no_websites.is_(True),
+            and_(POITable.official_url.isnot(None), POITable.official_url != ""),
+            and_(POITable.wiki_url.isnot(None), POITable.wiki_url != ""),
+            and_(
+                POITable.related_websites.isnot(None),
+                func.jsonb_array_length(POITable.related_websites) > 0,
+            ),
+        )
+
+        is_complete = and_(has_photo, has_location, has_address, has_websites)
+        needs_action = ~is_complete
+
+        target = str(value or "").lower()
+        if target == "complete":
+            predicate = is_complete
+        elif target == "needs_action":
+            predicate = needs_action
+        elif target == "missing_address":
+            predicate = ~has_address
+        elif target == "missing_websites":
+            predicate = ~has_websites
+        elif target == "missing_photo":
+            predicate = ~has_photo
+        elif target == "missing_location":
+            predicate = ~has_location
+        else:
+            return None
+
+        if op_norm in (FilterOperator.NOT_EQUALS, "not_equals", "!="):
+            return ~predicate
+        return predicate
+
+    def _translate_date_added(self, op_norm: str, value: Any) -> ColumnElement[bool] | None:
+        """Translates date_added / created_at dimension operators."""
+        if op_norm in (FilterOperator.PRESET, "preset"):
+            preset_map = {
+                "all_time": true(),
+                "today": POITable.created_at >= func.date_trunc("day", func.now()),
+                "last_7_days": POITable.created_at >= (func.now() - sa.text("INTERVAL '7 days'")),
+                "last_30_days": POITable.created_at >= (func.now() - sa.text("INTERVAL '30 days'")),
+            }
+            return preset_map.get(str(value or "").lower(), true())
+
+        dt_val = _parse_date_value(value)
+        if dt_val is None:
+            return None
+
+        if op_norm in (
+            FilterOperator.GREATER_THAN_OR_EQUAL,
+            "greater_than_or_equal",
+            ">=",
+            "after",
+        ):
+            return POITable.created_at >= dt_val
+        if op_norm in (FilterOperator.GREATER_THAN, "greater_than", ">"):
+            return POITable.created_at > dt_val
+        if op_norm in (
+            FilterOperator.LESS_THAN_OR_EQUAL,
+            "less_than_or_equal",
+            "<=",
+            "before",
+        ):
+            if len(str(value or "").strip()) <= 10:
+                end_dt = datetime.combine(dt_val.date(), datetime.max.time(), tzinfo=UTC)
+                return POITable.created_at <= end_dt
+            return POITable.created_at <= dt_val
+        if op_norm in (FilterOperator.LESS_THAN, "less_than", "<"):
+            return POITable.created_at < dt_val
+        if op_norm in (FilterOperator.EQUALS, "equals", "="):
+            return func.date(POITable.created_at) == dt_val.date()
+        return None
+
+    def _translate_boolean_flag(self, field: str, value: Any) -> ColumnElement[bool] | None:
+        """Translates boolean presence/status flags."""
+        val = bool(value) if value is not None else False
+        if field == "has_parent":
+            return POITable.parent_poi_id.isnot(None) if val else POITable.parent_poi_id.is_(None)
+        if field == "visit_pending":
+            return POITable.visit_pending == val
+        if field == "already_visited":
+            return POITable.already_visited == val
+        return None
+
     def translate_clause(
         self, clause: RuleClauseSchema | dict[str, Any]
     ) -> ColumnElement[bool] | None:
@@ -228,25 +345,14 @@ class FilterQueryTranslator:
         op_norm = operator.lower()
 
         # Dispatch to dimension-specific handlers
+        if field in ("has_parent", "visit_pending", "already_visited"):
+            return self._translate_boolean_flag(field, value)
         if field == "city":
             return self._translate_city(op_norm, value)
         if field in ("state_province", "state", "states"):
             return self._translate_states(op_norm, value)
         if field in ("country", "countries"):
             return self._translate_countries(op_norm, value)
-        if field == "has_parent":
-            is_parent = bool(value) if value is not None else False
-            return (
-                POITable.parent_poi_id.isnot(None)
-                if is_parent
-                else POITable.parent_poi_id.is_(None)
-            )
-        if field == "visit_pending":
-            val = bool(value) if value is not None else False
-            return POITable.visit_pending == val
-        if field == "already_visited":
-            val = bool(value) if value is not None else False
-            return POITable.already_visited == val
         if field == "rating":
             return self._translate_rating(op_norm, value)
         if field in ("list_id", "list"):
@@ -260,6 +366,10 @@ class FilterQueryTranslator:
             return None
         if field in ("tag", "tags"):
             return self._translate_tag(op_norm, value)
+        if field == "audit_status":
+            return self._translate_audit_status(op_norm, value)
+        if field in ("date_added", "created_at"):
+            return self._translate_date_added(op_norm, value)
 
         return None
 

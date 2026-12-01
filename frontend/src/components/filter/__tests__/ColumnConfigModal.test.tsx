@@ -29,7 +29,7 @@ describe("ColumnConfigModal", () => {
     },
   };
 
-  it("renders all available columns including Description, Reason to Visit, Duration, Itinerary Days, Visit Pending, Visited Date", () => {
+  it("renders all available columns including Description, Reason to Visit, Duration, Itinerary Days, Visit Pending, Visited Date, and Admin Level 2", () => {
     render(
       <ColumnConfigModal
         isOpen={true}
@@ -39,6 +39,7 @@ describe("ColumnConfigModal", () => {
       />,
     );
 
+    expect(screen.getByLabelText("Admin Level 2 (County / District)")).toBeDefined();
     expect(screen.getByLabelText("Description")).toBeDefined();
     expect(screen.getByLabelText("Reason to Visit")).toBeDefined();
     expect(screen.getByLabelText("Duration (Hours)")).toBeDefined();

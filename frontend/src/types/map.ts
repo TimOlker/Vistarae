@@ -55,6 +55,8 @@ export interface LayerConfig {
   attribution: string;
 }
 
+export const SESSION_KEY_EXPLORER_GROUPING = "vistarae_explorer_grouping";
+
 export interface POIMapFeature {
   id: string;
   name: string;
@@ -89,4 +91,11 @@ export interface POIMapFeature {
   no_websites?: boolean;
   source_type?: string;
   source_value?: string | null;
+  hero_image_url?: string | null;
+  street_address?: string;
+  state_province?: string;
+  admin_level_1?: string;
+  admin_level_2?: string;
+  postal_code?: string;
+  list_ids?: string[];
 }

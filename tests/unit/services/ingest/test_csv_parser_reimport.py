@@ -44,7 +44,7 @@ class TestCSVParserReimport:
     """Test suite for full-fidelity CSV re-import parsing."""
 
     def test_parse_full_fidelity_canonical_headers(self) -> None:
-        """Asserts all 37 canonical headers are recognized and parsed into row_data."""
+        """Asserts all 38 canonical headers are recognized and parsed into row_data."""
         headers = get_canonical_headers()
         cand_id = str(uuid.uuid4())
         parent_cand_id = str(uuid.uuid4())
@@ -54,6 +54,7 @@ class TestCSVParserReimport:
             "0",  # Row Index
             "'=Super Volcano",  # POI Name (neutralized formula)
             "123 Caldera Way",  # Street Address
+            "false",  # No Address Flag
             "Yellowstone",  # City / Town
             "Mammoth",  # Locality
             "Park County",  # County / District (Admin Level 2)
@@ -105,6 +106,7 @@ class TestCSVParserReimport:
         # Verify key fields
         assert rd["poi_name"] == "=Super Volcano"  # Neutralizing quote stripped
         assert rd["candidate_id"] == cand_id
+        assert rd["no_address"] is False
         assert rd["locality"] == "Mammoth"
         assert rd["city"] == "Yellowstone"
         assert rd["admin_level_2"] == "Park County"

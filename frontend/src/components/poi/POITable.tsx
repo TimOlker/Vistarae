@@ -14,7 +14,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import React, { useState, useMemo, useContext } from "react";
+import React, { useState, useMemo, useContext, useRef, useEffect } from "react";
 import type { POIMapFeature, VisitState } from "../../types/map";
 import type { TableConfig } from "../../types/filter";
 import {
@@ -31,6 +31,7 @@ import {
 import { BulkActionsToolbar } from "../bulk/BulkActionsToolbar";
 import { ToastContext } from "../../context/ToastContext";
 import { exportExplorerPOIs, type ExportFormat } from "../../services/exportApi";
+import { getPOIMissingFields } from "../../utils/poiAudit";
 
 export interface POITableProps {
   pois: POIMapFeature[];
@@ -72,6 +73,38 @@ export const POITable: React.FC<POITableProps> = ({
   const showToast = toastContext?.showToast;
   const [exportFormat, setExportFormat] = useState<ExportFormat>("csv");
   const [isExporting, setIsExporting] = useState(false);
+  const clickTimeoutRef = useRef<{ [key: string]: any }>({});
+
+  useEffect(() => {
+    return () => {
+      Object.values(clickTimeoutRef.current).forEach((t) => clearTimeout(t));
+    };
+  }, []);
+
+  const handleRowClick = (poi: POIMapFeature) => {
+    if (multiSelectMode && onToggleSelectPoi) {
+      onToggleSelectPoi(poi.id);
+      return;
+    }
+    if (clickTimeoutRef.current[poi.id]) {
+      clearTimeout(clickTimeoutRef.current[poi.id]);
+      delete clickTimeoutRef.current[poi.id];
+    }
+    clickTimeoutRef.current[poi.id] = setTimeout(() => {
+      onSelectPOI(poi);
+      delete clickTimeoutRef.current[poi.id];
+    }, 250);
+  };
+
+  const handleRowDoubleClick = (poi: POIMapFeature) => {
+    if (clickTimeoutRef.current[poi.id]) {
+      clearTimeout(clickTimeoutRef.current[poi.id]);
+      delete clickTimeoutRef.current[poi.id];
+    }
+    if (onEditPOI) {
+      onEditPOI(poi);
+    }
+  };
 
   const handleExportSelected = async () => {
     if (!selectedPoiIds || selectedPoiIds.length === 0) {
@@ -137,19 +170,34 @@ export const POITable: React.FC<POITableProps> = ({
         valB = b.name || "";
         return valA.localeCompare(valB) * modifier;
       }
+      if (column === "street_address") {
+        valA = (a as any).street_address || a.address || "";
+        valB = (b as any).street_address || b.address || "";
+        return valA.localeCompare(valB) * modifier;
+      }
       if (column === "city") {
         valA = a.city || "";
         valB = b.city || "";
         return valA.localeCompare(valB) * modifier;
       }
-      if (column === "state") {
-        valA = a.state || "";
-        valB = b.state || "";
+      if (column === "state" || column === "state_province" || column === "admin_level_1") {
+        valA = (a as any).state_province || a.state || (a as any).admin_level_1 || "";
+        valB = (b as any).state_province || b.state || (b as any).admin_level_1 || "";
+        return valA.localeCompare(valB) * modifier;
+      }
+      if (column === "admin_level_2") {
+        valA = (a as any).admin_level_2 || "";
+        valB = (b as any).admin_level_2 || "";
         return valA.localeCompare(valB) * modifier;
       }
       if (column === "country") {
         valA = a.country || "";
         valB = b.country || "";
+        return valA.localeCompare(valB) * modifier;
+      }
+      if (column === "postal_code") {
+        valA = (a as any).postal_code || "";
+        valB = (b as any).postal_code || "";
         return valA.localeCompare(valB) * modifier;
       }
       if (column === "rating") {
@@ -304,12 +352,21 @@ export const POITable: React.FC<POITableProps> = ({
     switch (colId) {
       case "name":
         return "Name";
+      case "street_address":
+        return "Street Address";
       case "city":
         return "City / Town";
       case "state":
+      case "state_province":
         return "State / Province";
+      case "admin_level_1":
+        return "Admin Level 1";
+      case "admin_level_2":
+        return "Admin Level 2";
       case "country":
         return "Country";
+      case "postal_code":
+        return "Postal Code";
       case "rating":
         return "Rating";
       case "visit_state":
@@ -338,10 +395,49 @@ export const POITable: React.FC<POITableProps> = ({
 
   const renderCell = (colId: string, poi: POIMapFeature) => {
     switch (colId) {
-      case "name":
+      case "name": {
+        const missing = getPOIMissingFields(poi);
         return (
-          <span style={{ fontWeight: 600, color: "#111827" }}>{poi.name}</span>
+          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+            <span style={{ fontWeight: 600, color: "#111827" }}>{poi.name}</span>
+            {missing.length > 0 && (
+              <span
+                data-testid={`poi-defect-badge-${poi.id}`}
+                title={`Missing: ${missing.join(", ")}`}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  padding: "2px 6px",
+                  borderRadius: "10px",
+                  background: "#fef2f2",
+                  color: "#dc2626",
+                  border: "1px solid #fecaca",
+                  fontSize: "10px",
+                  fontWeight: 600,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Missing: {missing.join(", ")}
+              </span>
+            )}
+          </div>
         );
+      }
+      case "street_address": {
+        const displayVal =
+          (poi as any).street_address ||
+          poi.address ||
+          (poi.addresses?.[0] as any)?.street ||
+          "—";
+        return (
+          <span
+            data-testid={`poi-street-address-cell-${poi.id}`}
+            style={{ color: "var(--text-secondary, #475569)" }}
+          >
+            {displayVal}
+          </span>
+        );
+      }
       case "city": {
         const displayCity =
           poi.city ||
@@ -353,15 +449,65 @@ export const POITable: React.FC<POITableProps> = ({
           </span>
         );
       }
-      case "state": {
+      case "state":
+      case "state_province": {
         const displayState =
+          (poi as any).state_province ||
           poi.state ||
           poi.addresses?.find((a: any) => a.state_province?.trim())
             ?.state_province ||
           "—";
         return (
-          <span style={{ color: "var(--text-secondary, #475569)" }}>
+          <span
+            data-testid={`poi-state-province-cell-${poi.id}`}
+            style={{ color: "var(--text-secondary, #475569)" }}
+          >
             {displayState}
+          </span>
+        );
+      }
+      case "admin_level_1": {
+        const displayVal =
+          (poi as any).admin_level_1 ||
+          (poi.addresses?.[0] as any)?.admin_level_1 ||
+          (poi as any).state_province ||
+          poi.state ||
+          "—";
+        return (
+          <span
+            data-testid={`poi-admin-level-1-cell-${poi.id}`}
+            style={{ color: "var(--text-secondary, #475569)" }}
+          >
+            {displayVal}
+          </span>
+        );
+      }
+      case "admin_level_2": {
+        const displayVal =
+          (poi as any).admin_level_2 ||
+          poi.addresses?.find((a: any) => a.admin_level_2?.trim())?.admin_level_2 ||
+          (poi.addresses?.[0] as any)?.admin_level_2 ||
+          "—";
+        return (
+          <span
+            data-testid={`poi-admin-level-2-cell-${poi.id}`}
+            style={{ color: "var(--text-secondary, #475569)" }}
+          >
+            {displayVal}
+          </span>
+        );
+      }
+      case "postal_code": {
+        const displayVal =
+          (poi as any).postal_code ||
+          (poi.addresses?.[0] as any)?.postal_code ||
+          "—";
+        return (
+          <span
+            data-testid={`poi-postal-code-cell-${poi.id}`}
+            style={{ color: "var(--text-secondary, #475569)" }}
+          >
+            {displayVal}
           </span>
         );
       }
@@ -793,13 +939,8 @@ export const POITable: React.FC<POITableProps> = ({
                 return (
                   <tr
                     key={poi.id}
-                    onClick={() => {
-                      if (multiSelectMode && onToggleSelectPoi) {
-                        onToggleSelectPoi(poi.id);
-                      } else {
-                        onSelectPOI(poi);
-                      }
-                    }}
+                    onClick={() => handleRowClick(poi)}
+                    onDoubleClick={() => handleRowDoubleClick(poi)}
                     data-testid={`poi-row-${poi.id}`}
                     style={{
                       borderBottom: "1px solid var(--border-color, #f1f5f9)",

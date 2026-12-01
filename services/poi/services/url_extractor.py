@@ -404,10 +404,33 @@ class UrlCoordinateExtractor:
                 source="google_maps_url",
             )
 
-        # 3. Check TripAdvisor specific slug for fast forward geocode if fetching fails or is blocked
+        # 3. Direct Wikipedia URL check using WikipediaAdapter / REST API
+        if "wikipedia.org/wiki/" in url:
+            try:
+                from services.poi.scraping.secondary_sources import WikipediaAdapter
+
+                wiki_adapter = WikipediaAdapter()
+                wiki_data = await wiki_adapter.augment(query_title="", source_url=url, client=self._client)
+                if wiki_data and wiki_data.get("latitude") is not None and wiki_data.get("longitude") is not None:
+                    lat_w = float(wiki_data["latitude"])
+                    lng_w = float(wiki_data["longitude"])
+                    name_w = wiki_data.get("name")
+                    if not name_w and "/wiki/" in url:
+                        raw_slug = url.split("/wiki/")[-1].split("?")[0].split("#")[0]
+                        name_w = urllib.parse.unquote(raw_slug).replace("_", " ")
+                    return await self._build_enriched_response(
+                        lat=lat_w,
+                        lng=lng_w,
+                        place_name=name_w,
+                        source="wikipedia_adapter",
+                    )
+            except Exception as exc:
+                logger.debug("WikipediaAdapter direct extraction failed for '%s': %s", url, exc)
+
+        # 4. Check TripAdvisor specific slug for fast forward geocode if fetching fails or is blocked
         ta_slug = extract_tripadvisor_slug(url)
 
-        # 4. Fetch the webpage content
+        # 5. Fetch the webpage content
         html_text = ""
         fetch_succeeded = False
         try:

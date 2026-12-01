@@ -187,12 +187,9 @@ async def test_export_phase2_candidates_streams_yaml(mock_user: User):
 async def test_get_job_candidates_export_streams_full_fidelity_csv(mock_user: User):
     """Asserts that GET /api/ingest/jobs/{job_id}/candidates/export streams RFC 4180 CSV with UTF-8 BOM."""
     job_id = uuid4()
-    cand1_id = uuid4()
-    cand2_id = uuid4()
 
-    from tests.fixtures.export_fixtures import get_sample_staged_candidates
     from services.ingest.dependencies import get_staging_service
-    from vistarae_core.schemas.export_schema import UTF8_BOM_BYTES
+    from tests.fixtures.export_fixtures import get_sample_staged_candidates
 
     sample_candidates = get_sample_staged_candidates()
 
@@ -212,7 +209,7 @@ async def test_get_job_candidates_export_streams_full_fidelity_csv(mock_user: Us
             text = body_bytes.decode("utf-8")
             lines = text.replace("\ufeff", "").split("\r\n")
             header_cols = lines[0].split(",")
-            assert len(header_cols) == 37
+            assert len(header_cols) == 38
             assert header_cols[0] == "Candidate ID"
             assert header_cols[2] == "POI Name"
             assert "Yellowstone National Park" in text

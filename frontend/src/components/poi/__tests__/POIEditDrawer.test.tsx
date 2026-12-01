@@ -52,6 +52,20 @@ vi.mock("../../../services/api", () => ({
   },
 }));
 
+vi.mock("../../../services/geocodeService", () => ({
+  reverseGeocode: vi.fn().mockResolvedValue({
+    street: "100 Moose Wilson Rd",
+    city: "Moose",
+    state_province: "Wyoming",
+    admin_level_1: "Wyoming",
+    admin_level_2: "Teton County",
+    locality: "Moose",
+    country: "United States",
+    country_code: "US",
+    postal_code: "83012",
+  }),
+}));
+
 import { apiFetch } from "../../../services/api";
 
 describe("POIEditDrawer (T-028 / REQ-CTX-035, SC-005)", () => {
@@ -70,15 +84,22 @@ describe("POIEditDrawer (T-028 / REQ-CTX-035, SC-005)", () => {
     tags: ["national park", "scenic"],
     description: "Expansive viewpoint overlooking alpine ice fields.",
     reason_to_visit: "Unmatched sunrise vantage point with panoramic views of the continental divide.",
+    hero_image_url: "https://example.com/glacier.jpg",
+    image_urls: ["https://example.com/glacier.jpg"],
     addresses: [],
   };
 
   beforeEach(() => {
     vi.clearAllMocks();
-    (apiFetch as any).mockResolvedValue({
-      ...samplePoi,
-      lat: 48.5,
-      lon: -113.8,
+    (apiFetch as any).mockImplementation((url: string) => {
+      if (typeof url === "string" && url.includes("/api/lists")) {
+        return Promise.resolve([]);
+      }
+      return Promise.resolve({
+        ...samplePoi,
+        lat: 48.5,
+        lon: -113.8,
+      });
     });
   });
 
@@ -292,5 +313,252 @@ describe("POIEditDrawer (T-028 / REQ-CTX-035, SC-005)", () => {
     // Verify clicking Cancel fires onClose
     fireEvent.click(cancelBtn);
     expect(onCloseMock).toHaveBeenCalled();
+  });
+
+  it("does not close the panel when clicking outside on the overlay", async () => {
+    const onCloseMock = vi.fn();
+
+    render(
+      <POIEditDrawer
+        poi={samplePoi}
+        isOpen={true}
+        onClose={onCloseMock}
+        onSave={vi.fn()}
+      />
+    );
+
+    const overlay = await screen.findByTestId("poi-drawer-overlay");
+    fireEvent.click(overlay);
+
+    expect(onCloseMock).not.toHaveBeenCalled();
+  });
+
+  it("renders Hero Photo card with thumbnail preview and editable URL input directly below POI Name (T041 / REQ-UI-001)", async () => {
+    render(
+      <POIEditDrawer
+        poi={samplePoi}
+        isOpen={true}
+        onClose={vi.fn()}
+        onSave={vi.fn()}
+      />
+    );
+
+    const nameInput = (await screen.findByDisplayValue("Glacier Overlook")) as HTMLInputElement;
+    const heroCard = await screen.findByTestId("edit-poi-hero-photo-card");
+    const heroPreview = await screen.findByTestId("edit-poi-hero-image-preview");
+    const heroUrlInput = (await screen.findByTestId("edit-poi-hero-image-url")) as HTMLInputElement;
+
+    expect(heroCard).toBeDefined();
+    expect(heroPreview).toBeDefined();
+    expect(heroPreview.getAttribute("src")).toBe("https://example.com/glacier.jpg");
+    expect(heroUrlInput.value).toBe("https://example.com/glacier.jpg");
+
+    // Position check: heroCard is rendered following name input
+    const position = nameInput.compareDocumentPosition(heroCard);
+    expect(position & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("blocks saving and displays inline error when location coordinates are missing (T016 / REQ-INV-001)", async () => {
+    const invalidCoordsPoi: POIMapFeature = {
+      ...samplePoi,
+      canonical_lat: 0,
+      canonical_lng: 0,
+      render_lat: 0,
+      render_lng: 0,
+    };
+    (apiFetch as any).mockResolvedValue({
+      ...invalidCoordsPoi,
+      lat: 0,
+      lon: 0,
+    });
+
+    render(
+      <POIEditDrawer
+        poi={invalidCoordsPoi}
+        isOpen={true}
+        onClose={vi.fn()}
+        onSave={vi.fn()}
+      />
+    );
+
+    const saveBtn = await screen.findByRole("button", { name: /save changes/i });
+    fireEvent.click(saveBtn);
+
+    await waitFor(() => {
+      expect(screen.getByText(/Location coordinates \(latitude and longitude\) are mandatory/i)).toBeInTheDocument();
+    });
+  });
+
+  it("blocks saving and displays inline error when hero photo URL is missing (T016 / REQ-INV-002)", async () => {
+    const missingPhotoPoi: POIMapFeature = {
+      ...samplePoi,
+      hero_image_url: "",
+      image_urls: [],
+    };
+    (apiFetch as any).mockResolvedValue({
+      ...missingPhotoPoi,
+      hero_image_url: "",
+      image_urls: [],
+      lat: 48.5,
+      lon: -113.8,
+    });
+
+    render(
+      <POIEditDrawer
+        poi={missingPhotoPoi}
+        isOpen={true}
+        onClose={vi.fn()}
+        onSave={vi.fn()}
+      />
+    );
+
+    const heroInput = (await screen.findByTestId("edit-poi-hero-image-url")) as HTMLInputElement;
+    fireEvent.change(heroInput, { target: { value: "" } });
+
+    const saveBtn = screen.getByRole("button", { name: /save changes/i });
+    fireEvent.click(saveBtn);
+
+    await waitFor(() => {
+      expect(screen.getByText(/A hero photo URL is mandatory for every POI/i)).toBeInTheDocument();
+    });
+  });
+
+  it("displays source provenance and created_at/updated_at timestamps in drawer metadata (T012 / REQ-SRC-001, REQ-SRC-004)", async () => {
+    const timestampedPoi: any = {
+      ...samplePoi,
+      source_type: "CSV",
+      source_value: "summer_trip.csv",
+      created_at: "2026-05-10T12:00:00Z",
+      updated_at: "2026-05-11T14:30:00Z",
+    };
+    (apiFetch as any).mockResolvedValue({
+      ...timestampedPoi,
+      lat: 48.5,
+      lon: -113.8,
+    });
+
+    render(
+      <POIEditDrawer
+        poi={timestampedPoi}
+        isOpen={true}
+        onClose={vi.fn()}
+        onSave={vi.fn()}
+      />
+    );
+
+    const sourceSelect = (await screen.findByDisplayValue("CSV")) as HTMLSelectElement;
+    expect(sourceSelect.value).toBe("CSV");
+
+    const sourceDetails = (await screen.findByDisplayValue("summer_trip.csv")) as HTMLInputElement;
+    expect(sourceDetails.value).toBe("summer_trip.csv");
+
+    const createdBadge = await screen.findByTestId("poi-metadata-created-at");
+    expect(createdBadge.textContent).toContain("Created:");
+
+    const updatedBadge = await screen.findByTestId("poi-metadata-updated-at");
+    expect(updatedBadge.textContent).toContain("Updated:");
+  });
+
+  it("displays curated list badges with remove buttons and quick-add selector (T029 / REQ-LST-009)", async () => {
+    const listPoi: any = {
+      ...samplePoi,
+      lists: [{ id: "list-1", title: "Alpine Lakes" }],
+    };
+    (apiFetch as any).mockImplementation((url: string) => {
+      if (url === "/api/lists") {
+        return Promise.resolve([
+          { id: "list-1", title: "Alpine Lakes" },
+          { id: "list-2", title: "Glacier Treks" },
+        ]);
+      }
+      return Promise.resolve({
+        ...listPoi,
+        lat: 48.5,
+        lon: -113.8,
+      });
+    });
+
+    render(
+      <POIEditDrawer
+        poi={listPoi}
+        isOpen={true}
+        onClose={vi.fn()}
+        onSave={vi.fn()}
+      />
+    );
+
+    const listBadge = await screen.findByTestId("poi-list-badge-list-1");
+    expect(listBadge).toBeInTheDocument();
+    expect(listBadge.textContent).toContain("Alpine Lakes");
+
+    const removeBtn = screen.getByTestId("remove-from-list-list-1");
+    expect(removeBtn).toBeInTheDocument();
+
+    const addSelect = await screen.findByTestId("add-to-list-select");
+    expect(addSelect).toBeInTheDocument();
+  });
+
+  it("recalculates Address #1 when Recalculate Address button is clicked", async () => {
+    const { reverseGeocode } = await import("../../../services/geocodeService");
+    vi.mocked(reverseGeocode).mockResolvedValueOnce({
+      street: "100 Moose Wilson Rd",
+      city: "Moose",
+      state_province: "Wyoming",
+      admin_level_1: "Wyoming",
+      admin_level_2: "Teton County",
+      locality: "Moose",
+      country: "United States",
+      country_code: "US",
+      postal_code: "83012",
+    });
+
+    (apiFetch as any).mockImplementation((url: string) => {
+      if (typeof url === "string" && url.includes("/api/lists")) {
+        return Promise.resolve([]);
+      }
+      return Promise.resolve({
+        ...samplePoi,
+        lat: 48.5,
+        lon: -113.8,
+        addresses: [
+          {
+            street: "Old Street",
+            city: "Old City",
+            state_province: "Old State",
+            country: "Old Country",
+          },
+        ],
+      });
+    });
+
+    render(
+      <POIEditDrawer
+        poi={{
+          ...samplePoi,
+          addresses: [
+            {
+              street: "Old Street",
+              city: "Old City",
+              state_province: "Old State",
+              country: "Old Country",
+            },
+          ],
+        }}
+        isOpen={true}
+        onClose={vi.fn()}
+        onSave={vi.fn()}
+      />
+    );
+
+    const recalcBtn = await screen.findByTestId("recalculate-address-btn");
+    expect(recalcBtn).toBeInTheDocument();
+
+    fireEvent.click(recalcBtn);
+
+    await waitFor(() => {
+      expect(reverseGeocode).toHaveBeenCalledWith(48.5, -113.8);
+      const streetInput = screen.getByTestId("street-input-0") as HTMLInputElement;
+      expect(streetInput.value).toBe("100 Moose Wilson Rd");
+    });
   });
 });

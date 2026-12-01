@@ -53,6 +53,8 @@ __all__ = [
     "IngestJobRepository",
     "SqlAlchemyBulkEnrichmentRepository",
     "SqlAlchemyExternalEnrichmentCacheRepository",
+    "get_default_enrichment_cache_ttl_days",
+    "hash_enrichment_cache_key",
     "SqlAlchemyIngestCandidateRepository",
     "SqlAlchemyFilterRuleRepository",
     "SqlAlchemyGeocodingCacheRepository",

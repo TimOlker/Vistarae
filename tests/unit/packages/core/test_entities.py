@@ -172,3 +172,51 @@ class TestDomainExceptions:
         assert isinstance(err, DomainError)
         assert "id-404" in str(err)
         assert err.identifier == "id-404"
+
+
+class TestPOIAddressAndHero:
+    """Tests for POI entity address parity, hero photo, and AddressRecord skip_address."""
+
+    def test_address_record_skip_address_and_admin_levels(self) -> None:
+        """Asserts AddressRecord supports skip_address and all administrative levels."""
+        from vistarae_core.domain.value_objects import AddressRecord
+
+        rec = AddressRecord(
+            street="123 Scenic Way",
+            postal_code="98101",
+            locality="Seattle",
+            admin_level_2="King County",
+            admin_level_1="Washington",
+            country="United States",
+            country_code="US",
+            skip_address=True,
+        )
+        assert rec.street == "123 Scenic Way"
+        assert rec.postal_code == "98101"
+        assert rec.locality == "Seattle"
+        assert rec.admin_level_2 == "King County"
+        assert rec.admin_level_1 == "Washington"
+        assert rec.country == "United States"
+        assert rec.skip_address is True
+
+    def test_poi_entity_address_and_hero_defaults(self) -> None:
+        """Asserts POI entity includes top-level address fields and hero_image_url."""
+        from vistarae_core.domain.entities import POI
+        from vistarae_core.domain.value_objects import WGS84Point
+
+        poi = POI(
+            id=uuid4(),
+            user_id=uuid4(),
+            name="Scenic Point",
+            geom=WGS84Point(lat=47.6062, lon=-122.3321),
+            street_address="123 Scenic Way",
+            state_province="Washington",
+            postal_code="98101",
+            country="United States",
+            hero_image_url="https://example.com/point.jpg",
+        )
+        assert poi.street_address == "123 Scenic Way"
+        assert poi.state_province == "Washington"
+        assert poi.postal_code == "98101"
+        assert poi.country == "United States"
+        assert poi.hero_image_url == "https://example.com/point.jpg"

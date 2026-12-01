@@ -34,6 +34,7 @@ import json
 import re
 import struct
 from datetime import UTC, date, datetime
+from decimal import Decimal
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -41,9 +42,11 @@ from geoalchemy2 import Geography, Geometry
 from geoalchemy2.elements import WKTElement
 from geoalchemy2.shape import to_shape
 from sqlalchemy import (
+    and_,
     cast,
     delete,
     func,
+    not_,
     or_,
     select,
     update,
@@ -168,7 +171,11 @@ def _row_to_poi(row: POITable, parent_name: str | None = None) -> POI:
         description=row.description,
         reason_to_visit=getattr(row, "reason_to_visit", None),
         address=address,
+        street_address=getattr(row, "street_address", None),
         city=city,
+        state_province=getattr(row, "state_province", None),
+        postal_code=getattr(row, "postal_code", None),
+        country=getattr(row, "country", None),
         country_code=getattr(row, "country_code", "US") or "US",
         admin_level_1=getattr(row, "admin_level_1", None),
         admin_level_2=getattr(row, "admin_level_2", None),
@@ -180,6 +187,10 @@ def _row_to_poi(row: POITable, parent_name: str | None = None) -> POI:
         addresses=addresses,
         official_url=row.official_url,
         wiki_url=row.wiki_url,
+        hero_image_url=getattr(
+            row, "hero_image_url", "https://images.unsplash.com/photo-1488646953014-85cb44e25828"
+        )
+        or "https://images.unsplash.com/photo-1488646953014-85cb44e25828",
         image_urls=list(row.image_urls) if row.image_urls else [],
         directory_paths=list(row.directory_paths) if row.directory_paths else [],
         creation_metadata=dict(row.creation_metadata) if row.creation_metadata else {},
@@ -252,7 +263,11 @@ class SqlAlchemyPOIRepository(IPOIRepository):
             description=poi.description,
             reason_to_visit=poi.reason_to_visit,
             address=resolved_address,
+            street_address=poi.street_address,
             city=resolved_city,
+            state_province=poi.state_province,
+            postal_code=poi.postal_code,
+            country=poi.country,
             country_code=poi.country_code or "US",
             admin_level_1=poi.admin_level_1,
             admin_level_2=poi.admin_level_2,
@@ -268,6 +283,8 @@ class SqlAlchemyPOIRepository(IPOIRepository):
             source_value=poi.source_value,
             official_url=poi.official_url,
             wiki_url=poi.wiki_url,
+            hero_image_url=poi.hero_image_url
+            or "https://images.unsplash.com/photo-1488646953014-85cb44e25828",
             image_urls=poi.image_urls,
             directory_paths=poi.directory_paths,
             creation_metadata=poi.creation_metadata,
@@ -294,6 +311,8 @@ class SqlAlchemyPOIRepository(IPOIRepository):
             region_geom=poi.region_geom,
             embedding=poi.embedding,
             embedding_md5=poi.embedding_md5,
+            created_at=poi.created_at or datetime.now(UTC),
+            updated_at=datetime.now(UTC),
         )
         self._session.add(row)
         await self._session.flush()
@@ -360,7 +379,11 @@ class SqlAlchemyPOIRepository(IPOIRepository):
         row.description = poi.description
         row.reason_to_visit = poi.reason_to_visit
         row.address = resolved_address
+        row.street_address = poi.street_address
         row.city = resolved_city
+        row.state_province = poi.state_province
+        row.postal_code = poi.postal_code
+        row.country = poi.country
         row.country_code = poi.country_code or "US"
         row.admin_level_1 = poi.admin_level_1
         row.admin_level_2 = poi.admin_level_2
@@ -376,6 +399,9 @@ class SqlAlchemyPOIRepository(IPOIRepository):
         row.source_value = poi.source_value
         row.official_url = poi.official_url
         row.wiki_url = poi.wiki_url
+        row.hero_image_url = (
+            poi.hero_image_url or "https://images.unsplash.com/photo-1488646953014-85cb44e25828"
+        )
         row.image_urls = poi.image_urls
         row.directory_paths = poi.directory_paths
         row.creation_metadata = poi.creation_metadata
@@ -404,6 +430,7 @@ class SqlAlchemyPOIRepository(IPOIRepository):
         row.region_geom = poi.region_geom
         row.embedding = poi.embedding
         row.embedding_md5 = poi.embedding_md5
+        row.updated_at = datetime.now(UTC)
 
         await self._session.flush()
         return _row_to_poi(row, parent_name=poi.parent_poi_name)
@@ -672,9 +699,136 @@ class SqlAlchemyPOIRepository(IPOIRepository):
             await self._session.flush()
             return len(pois)
 
+        # 9. Multi-field update (REQ-BLK-001 to REQ-BLK-005)
+        elif action == "multi_field":
+            street_address = payload.get("street_address")
+            city = payload.get("city")
+            state_province = payload.get("state_province")
+            admin_level_1 = payload.get("admin_level_1")
+            admin_level_2 = payload.get("admin_level_2")
+            country = payload.get("country")
+            postal_code = payload.get("postal_code")
+            duration_hours = payload.get("recommended_duration_hours")
+            visit_days = payload.get("recommended_visit_days")
+            vdate_raw = payload.get("visited_date")
+            add_tag_name = (payload.get("add_tag") or "").strip()
+            delete_tag_name = (payload.get("delete_tag") or "").strip()
+
+            add_tag_entity = None
+            if add_tag_name:
+                t_stmt = select(TagTable).where(
+                    TagTable.user_id == user_id,
+                    func.lower(TagTable.name) == add_tag_name.lower(),
+                )
+                add_tag_entity = (await self._session.execute(t_stmt)).scalar_one_or_none()
+                if not add_tag_entity:
+                    add_tag_entity = TagTable(id=uuid4(), user_id=user_id, name=add_tag_name)
+                    self._session.add(add_tag_entity)
+                    await self._session.flush()
+
+            del_tag_entity = None
+            if delete_tag_name:
+                dt_stmt = select(TagTable).where(
+                    TagTable.user_id == user_id,
+                    func.lower(TagTable.name) == delete_tag_name.lower(),
+                )
+                del_tag_entity = (await self._session.execute(dt_stmt)).scalar_one_or_none()
+
+            for poi in pois:
+                if street_address is not None:
+                    poi.street_address = street_address
+                    poi.address = street_address
+                if city is not None:
+                    poi.city = city
+                if state_province is not None:
+                    poi.state_province = state_province
+                if admin_level_1 is not None:
+                    poi.admin_level_1 = admin_level_1
+                if admin_level_2 is not None:
+                    poi.admin_level_2 = admin_level_2
+                if country is not None:
+                    poi.country = country
+                if postal_code is not None:
+                    poi.postal_code = postal_code
+
+                addresses = list(poi.addresses or [])
+                primary = dict(addresses[0]) if addresses else {}
+                if street_address is not None:
+                    primary["street"] = street_address
+                if city is not None:
+                    primary["city"] = city
+                    primary["locality"] = city
+                if state_province is not None:
+                    primary["state_province"] = state_province
+                if admin_level_1 is not None:
+                    primary["admin_level_1"] = admin_level_1
+                if admin_level_2 is not None:
+                    primary["admin_level_2"] = admin_level_2
+                if country is not None:
+                    primary["country"] = country
+                if postal_code is not None:
+                    primary["postal_code"] = postal_code
+
+                if addresses:
+                    addresses[0] = primary
+                else:
+                    addresses = [primary]
+                poi.addresses = addresses
+
+                new_states = [
+                    a.get("state_province")
+                    for a in addresses
+                    if isinstance(a, dict) and a.get("state_province")
+                ]
+                new_countries = [
+                    a.get("country") for a in addresses if isinstance(a, dict) and a.get("country")
+                ]
+                poi.states = list(dict.fromkeys(new_states))
+                poi.countries = list(dict.fromkeys(new_countries))
+
+                if duration_hours is not None:
+                    poi.recommended_duration_hours = Decimal(str(duration_hours))
+                if visit_days is not None:
+                    poi.recommended_visit_days = int(visit_days)
+
+                if vdate_raw:
+                    vdate_str = str(vdate_raw)
+                    cur_dates = list(poi.visited_dates or [])
+                    if vdate_str not in cur_dates:
+                        cur_dates.append(vdate_str)
+                        cur_dates.sort()
+                        poi.visited_dates = cur_dates
+                    poi.already_visited = True
+                    if poi.want_to_visit_again is True:
+                        poi.visit_state = VisitState.VISITED_RETURN.value
+                        poi.visit_pending = True
+                    else:
+                        poi.visit_state = VisitState.VISITED_DO_NOT_RETURN.value
+                        poi.visit_pending = False
+
+                if add_tag_entity:
+                    ex_stmt = select(POITagTable).where(
+                        POITagTable.poi_id == poi.id,
+                        POITagTable.tag_id == add_tag_entity.id,
+                    )
+                    if not (await self._session.execute(ex_stmt)).scalar_one_or_none():
+                        self._session.add(POITagTable(poi_id=poi.id, tag_id=add_tag_entity.id))
+
+                if del_tag_entity:
+                    dt_del_stmt = delete(POITagTable).where(
+                        POITagTable.poi_id == poi.id,
+                        POITagTable.tag_id == del_tag_entity.id,
+                    )
+                    await self._session.execute(dt_del_stmt)
+
+                poi.updated_at = now
+
+            await self._session.flush()
+            return len(pois)
+
         return 0
 
-    async def list_pois(
+    async def list_pois(  # noqa: C901
         self,
         user_id: UUID,
         bbox: BoundingBox | None = None,
@@ -689,6 +843,7 @@ class SqlAlchemyPOIRepository(IPOIRepository):
         parent_id: UUID | None = None,
         text_query: str | None = None,
         semantic_vector: list[float] | None = None,
+        audit_status: str | None = None,
         created_after: datetime | None = None,
         created_before: datetime | None = None,
         limit: int = 50,
@@ -793,6 +948,36 @@ class SqlAlchemyPOIRepository(IPOIRepository):
             cond = POITable.created_at <= created_before
             query = query.where(cond)
             count_query = count_query.where(cond)
+
+        # Completeness audit status filtering (REQ-AUD-002, REQ-AUD-004)
+        if audit_status and audit_status != "all":
+            has_address = or_(
+                POITable.no_address.is_(True),
+                and_(POITable.street_address.is_not(None), POITable.street_address != ""),
+                and_(POITable.address.is_not(None), POITable.address != ""),
+                func.jsonb_array_length(POITable.addresses) > 0,
+            )
+            has_websites = or_(
+                POITable.no_websites.is_(True),
+                and_(POITable.official_url.is_not(None), POITable.official_url != ""),
+                and_(POITable.wiki_url.is_not(None), POITable.wiki_url != ""),
+                func.jsonb_array_length(POITable.related_websites) > 0,
+            )
+
+            if audit_status == "complete":
+                audit_cond = and_(has_address, has_websites)
+            elif audit_status == "needs_action":
+                audit_cond = or_(not_(has_address), not_(has_websites))
+            elif audit_status == "missing_address":
+                audit_cond = not_(has_address)
+            elif audit_status == "missing_websites":
+                audit_cond = not_(has_websites)
+            else:
+                audit_cond = None
+
+            if audit_cond is not None:
+                query = query.where(audit_cond)
+                count_query = count_query.where(audit_cond)
 
         # Semantic vector similarity ranking (HNSW cosine distance)
         if semantic_vector is not None:

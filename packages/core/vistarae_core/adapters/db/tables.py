@@ -371,7 +371,11 @@ class POITable(Base):
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     reason_to_visit: Mapped[str | None] = mapped_column(Text, nullable=True)
     address: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    street_address: Mapped[str | None] = mapped_column(String(255), nullable=True)
     city: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    state_province: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    postal_code: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    country: Mapped[str | None] = mapped_column(String(100), nullable=True)
     country_code: Mapped[str] = mapped_column(
         String(2), nullable=False, default="US", server_default=text("'US'")
     )
@@ -406,6 +410,12 @@ class POITable(Base):
     source_value: Mapped[str | None] = mapped_column(String(1000), nullable=True)
     official_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     wiki_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    hero_image_url: Mapped[str] = mapped_column(
+        String(1000),
+        nullable=False,
+        default="https://images.unsplash.com/photo-1488646953014-85cb44e25828",
+        server_default=text("'https://images.unsplash.com/photo-1488646953014-85cb44e25828'"),
+    )
     image_urls: Mapped[list[str]] = mapped_column(
         JSONB,
         nullable=False,
@@ -1297,10 +1307,14 @@ class BulkEnrichmentResultsTable(Base):
     )
 
     __table_args__ = (
-        Index("idx_bulk_enrichment_user_recovery", "user_id", "acknowledged_at", text("created_at DESC")),
+        Index(
+            "idx_bulk_enrichment_user_recovery",
+            "user_id",
+            "acknowledged_at",
+            text("created_at DESC"),
+        ),
         Index("idx_bulk_enrichment_job_id", "job_id"),
     )
 
 
 bulk_enrichment_results_table = BulkEnrichmentResultsTable.__table__
-

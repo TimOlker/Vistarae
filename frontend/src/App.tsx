@@ -203,9 +203,11 @@ const AppContent: React.FC = () => {
   const handlePhase2CommitComplete = () => {
     setIsCSVPhase2Open(false);
     setPhase2JobId(null);
-    apiFetch<POIMapFeature[]>("/api/pois")
+    apiFetch<any>("/api/pois?limit=5000")
       .then((data) => {
-        if (Array.isArray(data)) {
+        if (data && Array.isArray(data.items)) {
+          setPois(data.items);
+        } else if (Array.isArray(data)) {
           setPois(data);
         }
       })

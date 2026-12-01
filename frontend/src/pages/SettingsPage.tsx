@@ -70,13 +70,14 @@ export const SettingsPage: React.FC<{ initialTab?: SettingsTab }> = ({
   );
   const [newDomainInput, setNewDomainInput] = useState("");
 
+  const validScrapingDomainsKey = (validScrapingDomains || []).join(",");
   useEffect(() => {
     if (validScrapingDomains) {
       setScrapingDomains(
         Array.from(new Set(validScrapingDomains.map(normalizeScrapingDomain).filter(Boolean)))
       );
     }
-  }, [validScrapingDomains]);
+  }, [validScrapingDomainsKey]);
 
   const handleAddDomain = () => {
     if (!newDomainInput.trim()) {
