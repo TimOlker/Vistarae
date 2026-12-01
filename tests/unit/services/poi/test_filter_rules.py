@@ -157,6 +157,82 @@ class TestFilterQueryTranslator:
         )
         assert "lower(tags.name) =" in str(p_tag)
 
+    def test_audit_status_operators(self) -> None:
+        user_id = uuid4()
+        translator = FilterQueryTranslator(user_id)
+
+        # complete
+        p_complete = translator.translate_clause(
+            {"field": "audit_status", "operator": "equals", "value": "complete"}
+        )
+        assert p_complete is not None
+        assert "pois.hero_image_url IS NOT NULL" in str(p_complete)
+        assert "pois.geom IS NOT NULL" in str(p_complete)
+
+        # needs_action
+        p_action = translator.translate_clause(
+            {"field": "audit_status", "operator": "equals", "value": "needs_action"}
+        )
+        assert p_action is not None
+        assert "NOT" in str(p_action)
+
+        # missing_address
+        p_addr = translator.translate_clause(
+            {"field": "audit_status", "operator": "equals", "value": "missing_address"}
+        )
+        assert p_addr is not None
+
+        # missing_websites
+        p_web = translator.translate_clause(
+            {"field": "audit_status", "operator": "equals", "value": "missing_websites"}
+        )
+        assert p_web is not None
+
+        # not_equals
+        p_not_complete = translator.translate_clause(
+            {"field": "audit_status", "operator": "!=", "value": "complete"}
+        )
+        assert p_not_complete is not None
+
+    def test_date_added_operators(self) -> None:
+        user_id = uuid4()
+        translator = FilterQueryTranslator(user_id)
+
+        # preset: last_30_days
+        p_30 = translator.translate_clause(
+            {"field": "date_added", "operator": "preset", "value": "last_30_days"}
+        )
+        assert p_30 is not None
+        assert "INTERVAL '30 days'" in str(p_30)
+
+        # preset: today
+        p_today = translator.translate_clause(
+            {"field": "date_added", "operator": "preset", "value": "today"}
+        )
+        assert p_today is not None
+        assert "date_trunc" in str(p_today)
+
+        # preset: all_time
+        p_all = translator.translate_clause(
+            {"field": "date_added", "operator": "preset", "value": "all_time"}
+        )
+        assert p_all is not None
+        assert str(p_all) == "true"
+
+        # comparison: after
+        p_after = translator.translate_clause(
+            {"field": "date_added", "operator": "after", "value": "2026-01-01"}
+        )
+        assert p_after is not None
+        assert "pois.created_at >=" in str(p_after)
+
+        # comparison: before
+        p_before = translator.translate_clause(
+            {"field": "date_added", "operator": "before", "value": "2026-06-01"}
+        )
+        assert p_before is not None
+        assert "pois.created_at <=" in str(p_before)
+
     def test_nested_tree_and_conjunction(self) -> None:
         user_id = uuid4()
         tree = QueryTreeSchema(
@@ -538,6 +614,74 @@ class TestFilterRulesRouter:
             assert data["items"][0]["name"] == "Kyoto Temples"
         finally:
             app.dependency_overrides.clear()
+
+    def test_list_filter_rules_auto_seeds_when_empty(self) -> None:
+        mock_user = User(
+            id=uuid4(),
+            cognito_sub="sub-test-new",
+            email="newtraveler@example.com",
+            is_active=True,
+        )
+        mock_repo = AsyncMock(spec=IFilterRuleRepository)
+        created_entities: list[FilterRuleEntity] = []
+
+        async def fake_create(entity: FilterRuleEntity) -> FilterRuleEntity:
+            created_entities.append(entity)
+            return entity
+
+        mock_repo.get_by_name.return_value = None
+        mock_repo.create.side_effect = fake_create
+
+        # First call returns [], second call after seeding returns created_entities
+        call_count = 0
+
+        async def fake_list_by_user(user_id: UUID) -> list[FilterRuleEntity]:
+            nonlocal call_count
+            call_count += 1
+            if call_count == 1:
+                return []
+            return list(created_entities)
+
+        mock_repo.list_by_user.side_effect = fake_list_by_user
+
+        app.dependency_overrides[get_current_user] = lambda: mock_user
+        app.dependency_overrides[get_filter_rule_repo] = lambda: mock_repo
+
+        try:
+            client = TestClient(app)
+            res = client.get("/api/pois/filter-rules")
+            assert res.status_code == 200
+            data = res.json()
+            assert data["total"] == 5
+            names = [item["name"] for item in data["items"]]
+            assert "Audit Status == Needs Action" in names
+            assert "Audit Status == Complete" in names
+            assert "Missing Address" in names
+            assert "Date Added: Last 30 Days" in names
+            assert "Unvisited POIs" in names
+        finally:
+            app.dependency_overrides.clear()
+
+    @pytest.mark.asyncio
+    async def test_seed_default_filter_rules(self) -> None:
+        from services.poi.services.filter_rule_seeder import seed_default_filter_rules
+
+        user_id = uuid4()
+        mock_repo = AsyncMock(spec=IFilterRuleRepository)
+        mock_repo.get_by_name.return_value = None
+        mock_repo.create.side_effect = lambda entity: entity
+
+        seeded = await seed_default_filter_rules(user_id, mock_repo)
+        assert len(seeded) == 5
+        assert any(r.name == "Audit Status == Needs Action" for r in seeded)
+        assert mock_repo.create.call_count == 5
+
+        # Calling again when rules exist should not re-create
+        mock_repo.get_by_name.return_value = seeded[0]
+        mock_repo.create.reset_mock()
+        seeded_again = await seed_default_filter_rules(user_id, mock_repo)
+        assert len(seeded_again) == 0
+        assert mock_repo.create.call_count == 0
 
     def test_create_filter_rule_success(self) -> None:
         mock_user = User(
@@ -1051,6 +1195,7 @@ class TestPOISchemaHelpers:
             name="Test POI",
             lat=35.0,
             lon=135.0,
+            hero_image_url="https://example.com/photo.jpg",
             state="California",
             states=["New York"],
             country="United States",

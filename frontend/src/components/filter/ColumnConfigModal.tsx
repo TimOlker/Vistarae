@@ -28,6 +28,7 @@ export interface ColumnConfigModalProps {
 export const ALL_COLUMNS: Array<{ id: string; label: string }> = [
   { id: "name", label: "POI Name" },
   { id: "city", label: "City / Town" },
+  { id: "admin_level_2", label: "Admin Level 2 (County / District)" },
   { id: "state", label: "State / Province" },
   { id: "country", label: "Country" },
   { id: "rating", label: "Star Rating" },

@@ -22,8 +22,8 @@ Create Date: 2026-11-07 08:38:00.000000
 
 """
 
-from alembic import op
 import sqlalchemy as sa
+from alembic import op
 from sqlalchemy.dialects import postgresql
 
 # revision identifiers, used by Alembic.
@@ -73,7 +73,8 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     """Drops the external_enrichment_cache table and its indexes."""
-    op.drop_index("idx_external_enrichment_cache_expires_at", table_name="external_enrichment_cache")
+    op.drop_index(
+        "idx_external_enrichment_cache_expires_at", table_name="external_enrichment_cache"
+    )
     op.drop_index("idx_external_enrichment_cache_source", table_name="external_enrichment_cache")
     op.drop_table("external_enrichment_cache")
-

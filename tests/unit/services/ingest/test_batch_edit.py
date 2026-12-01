@@ -134,4 +134,6 @@ async def test_staging_service_batch_edit_forwards_tags():
         date_visited=None,
         add_tag="Scenic",
         remove_tag="OldTag",
+        no_address=None,
+        no_websites=None,
     )

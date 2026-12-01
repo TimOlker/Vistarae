@@ -240,6 +240,14 @@ async def confirm_signup(
         full_name=body.full_name,
     )
     await user_repo.create(user, prefs, quota, metric)
+
+    try:
+        from services.poi.services.filter_rule_seeder import seed_default_filter_rules
+
+        await seed_default_filter_rules(user_id, session)
+    except Exception as exc:
+        logger.warning("Could not auto-seed default filter rules during signup: %s", exc)
+
     await session.commit()
 
     return ConfirmSignUpResponse(

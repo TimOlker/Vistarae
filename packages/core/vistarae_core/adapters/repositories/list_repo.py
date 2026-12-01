@@ -23,9 +23,9 @@ Implements IListRepository:
 
 from __future__ import annotations
 
-from uuid import UUID
+from uuid import UUID, uuid4
 
-from sqlalchemy import delete, or_, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from vistarae_core.adapters.db.tables import ListTable
@@ -85,14 +85,44 @@ class SqlAlchemyListRepository(IListRepository):
         return _row_to_list(row)
 
     async def list_by_user(self, user_id: UUID) -> list[ListEntity]:
-        """Lists all lists owned by the user."""
+        """Lists all lists owned by the user sorted alphabetically by title."""
         stmt = (
             select(ListTable)
             .where(ListTable.user_id == user_id)
-            .order_by(ListTable.created_at.desc())
+            .order_by(func.lower(ListTable.title).asc(), ListTable.created_at.desc())
         )
         res = await self._session.execute(stmt)
         return [_row_to_list(r) for r in res.scalars().all()]
+
+    async def get_or_create_by_title(self, user_id: UUID, title: str) -> tuple[ListEntity, bool]:
+        """Retrieves an existing list by title (case-insensitive) or creates a new one.
+
+        Args:
+            user_id: Tenant UUID.
+            title: List title.
+
+        Returns:
+            Tuple of (ListEntity, created: bool).
+        """
+        clean_title = title.strip()
+        stmt = select(ListTable).where(
+            ListTable.user_id == user_id,
+            func.lower(ListTable.title) == func.lower(clean_title),
+        )
+        res = await self._session.execute(stmt)
+        row = res.scalar_one_or_none()
+        if row is not None:
+            return _row_to_list(row), False
+
+        new_entity = ListEntity(
+            id=uuid4(),
+            user_id=user_id,
+            title=clean_title,
+            description=None,
+            is_public=False,
+        )
+        created_entity = await self.create(new_entity)
+        return created_entity, True
 
     async def update(self, list_entity: ListEntity) -> ListEntity:
         """Updates a list owned by the user."""

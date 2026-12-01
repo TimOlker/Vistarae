@@ -42,6 +42,7 @@ from vistarae_core.domain.entities import (
     User,
 )
 from vistarae_core.domain.value_objects import (
+    AddressRecord,
     EnrichmentStatus,
     VisitState,
     WGS84Point,
@@ -58,6 +59,8 @@ from services.poi.dependencies import (
     get_tag_repo,
 )
 from services.poi.main import app
+from services.poi.repositories.tag_repository import TagRepository
+from services.poi.routes.pois import _poi_to_response
 
 
 @pytest.fixture
@@ -109,7 +112,18 @@ def mock_tag_repo() -> AsyncMock:
 
 @pytest.fixture
 def mock_geocoding_port() -> AsyncMock:
-    return AsyncMock(spec=IGeocodingPort)
+    mock = AsyncMock(spec=IGeocodingPort)
+    default_res = GeocodingResult(
+        lat=37.8651,
+        lon=-119.5383,
+        formatted_address="Default Address",
+        states=["California"],
+        countries=["United States"],
+        status=EnrichmentStatus.SUCCESS,
+    )
+    mock.forward_geocode.return_value = default_res
+    mock.reverse_geocode.return_value = default_res
+    return mock
 
 
 @pytest.fixture
@@ -226,6 +240,7 @@ class TestCreatePoiRoute:
             "address": "Yosemite Valley",
             "tag_names": ["hiking"],
             "state": "California",
+            "hero_image_url": "https://example.com/photo.jpg",
         }
 
         resp = client.post("/api/pois", json=payload)
@@ -244,6 +259,7 @@ class TestCreatePoiRoute:
             "lon": -119.5732,
             "lat": 37.7303,
             "parent_poi_id": str(uuid4()),
+            "hero_image_url": "https://example.com/photo.jpg",
         }
         resp = client.post("/api/pois", json=payload)
         assert resp.status_code == 404
@@ -275,6 +291,7 @@ class TestCreatePoiRoute:
             "name": "Remote Peak",
             "lon": -119.5,
             "lat": 37.7,
+            "hero_image_url": "https://example.com/photo.jpg",
         }
         resp = client.post("/api/pois", json=payload)
         assert resp.status_code == 201
@@ -404,3 +421,77 @@ class TestDedupAndMergeRoutes:
         resp = client.post("/api/pois/merge", json=payload)
         assert resp.status_code == 200
         assert resp.json()["id"] == str(sample_poi.id)
+
+    def test_poi_to_response_extracts_from_addresses(self, sample_poi: POI) -> None:
+        """Verifies _poi_to_response extracts missing city, countries, address from addresses list."""
+        assert TagRepository is not None
+        sample_poi.city = None
+        sample_poi.countries = []
+        sample_poi.address = None
+        sample_poi.addresses = [
+            AddressRecord(
+                street="123 Mountain View",
+                city="Telluride",
+                state_province="Colorado",
+                country="United States",
+            )
+        ]
+        resp = _poi_to_response(sample_poi)
+        assert resp.city == "Telluride"
+        assert resp.countries == ["United States"]
+        assert resp.address == "123 Mountain View"
+
+    def test_create_poi_with_addresses(
+        self,
+        client: TestClient,
+        sample_poi: POI,
+        mock_poi_repo: AsyncMock,
+        mock_tag_repo: AsyncMock,
+    ) -> None:
+        """Verifies creating a POI with an addresses array normalizes and resolves fields."""
+        mock_poi_repo.create.return_value = sample_poi
+        mock_tag_repo.get_tags_for_poi.return_value = []
+
+        payload = {
+            "name": "Telluride Historic District",
+            "lat": 37.9375,
+            "lon": -107.8123,
+            "hero_image_url": "https://example.com/telluride.jpg",
+            "addresses": [
+                {
+                    "street": "100 Colorado Ave",
+                    "city": "Telluride",
+                    "state_province": "Colorado",
+                    "country": "United States",
+                }
+            ],
+        }
+
+        resp = client.post("/api/pois", json=payload)
+        assert resp.status_code == 201
+
+    def test_update_poi_with_addresses(
+        self,
+        client: TestClient,
+        sample_poi: POI,
+        mock_poi_repo: AsyncMock,
+        mock_tag_repo: AsyncMock,
+    ) -> None:
+        """Verifies updating a POI with addresses array."""
+        mock_poi_repo.get_by_id.return_value = sample_poi
+        mock_poi_repo.update.return_value = sample_poi
+        mock_tag_repo.get_tags_for_poi.return_value = []
+
+        payload = {
+            "addresses": [
+                {
+                    "street": "200 Colorado Ave",
+                    "city": "Telluride",
+                    "state_province": "Colorado",
+                    "country": "United States",
+                }
+            ],
+        }
+
+        resp = client.patch(f"/api/pois/{sample_poi.id}", json=payload)
+        assert resp.status_code == 200

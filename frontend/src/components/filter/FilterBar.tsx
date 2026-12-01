@@ -49,6 +49,7 @@ export interface FilterBarProps {
   onTableConfigChange: (updated: TableConfig) => void;
   pinColorScheme: PinColorScheme;
   onPinColorSchemeChange: (updated: PinColorScheme) => void;
+  availableLists?: { id: string; title: string }[];
 }
 
 function countClauses(group: QueryGroup): number {
@@ -77,6 +78,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
   onTableConfigChange,
   pinColorScheme,
   onPinColorSchemeChange,
+  availableLists = [],
 }) => {
   const [isExpanded, setIsExpanded] = useState<boolean>(false);
   const [isColumnModalOpen, setIsColumnModalOpen] = useState<boolean>(false);
@@ -296,7 +298,11 @@ export const FilterBar: React.FC<FilterBarProps> = ({
             </span>
           </div>
 
-          <QueryBuilder queryGroup={queryGroup} onChange={onQueryGroupChange} />
+          <QueryBuilder
+            queryGroup={queryGroup}
+            onChange={onQueryGroupChange}
+            availableLists={availableLists}
+          />
 
           <div
             style={{

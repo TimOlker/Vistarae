@@ -35,11 +35,11 @@ from vistarae_core.adapters.embedding.gemini import GeminiEmbeddingAdapter
 from vistarae_core.adapters.embedding.mock import MockEmbeddingAdapter
 from vistarae_core.adapters.geocoding.mapbox import MapboxGeocodingAdapter
 from vistarae_core.adapters.geocoding.mock import MockGeocodingAdapter
-from vistarae_core.adapters.repositories.filter_rule_repo import (
-    SqlAlchemyFilterRuleRepository,
-)
 from vistarae_core.adapters.repositories.enrichment_cache_repo import (
     SqlAlchemyExternalEnrichmentCacheRepository,
+)
+from vistarae_core.adapters.repositories.filter_rule_repo import (
+    SqlAlchemyFilterRuleRepository,
 )
 from vistarae_core.adapters.repositories.geocache_repo import SqlAlchemyGeocodingCacheRepository
 from vistarae_core.adapters.repositories.itinerary_repo import SqlAlchemyItineraryRepository

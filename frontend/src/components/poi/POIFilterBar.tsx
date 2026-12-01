@@ -26,6 +26,13 @@ export type DateAddedPreset =
   | "LAST_30_DAYS"
   | "CUSTOM";
 
+export type AuditStatusFilter =
+  | "all"
+  | "complete"
+  | "needs_action"
+  | "missing_address"
+  | "missing_websites";
+
 export interface DateAddedFilter {
   preset: DateAddedPreset;
   startDate?: string;
@@ -35,12 +42,22 @@ export interface DateAddedFilter {
 export interface POIFilterBarProps {
   dateAddedFilter?: DateAddedFilter;
   onDateAddedChange: (filter: DateAddedFilter) => void;
+  auditStatusFilter?: AuditStatusFilter;
+  onAuditStatusChange?: (status: AuditStatusFilter) => void;
+  selectedListId?: string | null;
+  onListChange?: (listId: string | null) => void;
+  availableLists?: { id: string; title: string }[];
   children?: React.ReactNode;
 }
 
 export const POIFilterBar: React.FC<POIFilterBarProps> = ({
   dateAddedFilter = { preset: "ALL_TIME" },
   onDateAddedChange,
+  auditStatusFilter = "all",
+  onAuditStatusChange,
+  selectedListId = null,
+  onListChange,
+  availableLists = [],
   children,
 }) => {
   const handlePresetChange = (preset: DateAddedPreset) => {
@@ -95,6 +112,53 @@ export const POIFilterBar: React.FC<POIFilterBarProps> = ({
           <option value="CUSTOM">Custom Range</option>
         </select>
       </div>
+
+      {onAuditStatusChange && (
+        <div className="flex items-center gap-2">
+          <label htmlFor="audit-status-select" className="font-medium text-gray-700">
+            Audit Status:
+          </label>
+          <select
+            id="audit-status-select"
+            aria-label="Audit Status"
+            data-testid="audit-status-select"
+            value={auditStatusFilter}
+            onChange={(e) => onAuditStatusChange(e.target.value as AuditStatusFilter)}
+            className="border border-gray-300 rounded px-2.5 py-1 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+          >
+            <option value="all">All</option>
+            <option value="complete">Complete</option>
+            <option value="needs_action">Needs Action</option>
+            <option value="missing_address">Missing Address</option>
+            <option value="missing_websites">Missing Websites</option>
+          </select>
+        </div>
+      )}
+
+      {onListChange && (
+        <div className="flex items-center gap-2">
+          <label htmlFor="list-filter-select" className="font-medium text-gray-700">
+            List:
+          </label>
+          <select
+            id="list-filter-select"
+            aria-label="List"
+            data-testid="list-filter-select"
+            value={selectedListId || ""}
+            onChange={(e) => onListChange(e.target.value || null)}
+            className="border border-gray-300 rounded px-2.5 py-1 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+          >
+            <option value="">All Lists</option>
+            {[...(availableLists || [])]
+              .sort((a, b) => a.title.localeCompare(b.title))
+              .map((lst) => (
+                <option key={lst.id} value={lst.id}>
+                  {lst.title}
+                </option>
+              ))}
+          </select>
+        </div>
+      )}
 
       {dateAddedFilter.preset === "CUSTOM" && (
         <div className="flex items-center gap-2">

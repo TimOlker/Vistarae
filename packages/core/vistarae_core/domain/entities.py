@@ -169,7 +169,11 @@ class POI:
     description: str | None = None
     reason_to_visit: str | None = None
     address: str | None = None
+    street_address: str | None = None
     city: str | None = None
+    state_province: str | None = None
+    postal_code: str | None = None
+    country: str | None = None
     country_code: str = "US"
     admin_level_1: str | None = None
     admin_level_2: str | None = None
@@ -181,6 +185,7 @@ class POI:
     addresses: list[AddressRecord] = field(default_factory=list)
     official_url: str | None = None
     wiki_url: str | None = None
+    hero_image_url: str = "https://images.unsplash.com/photo-1488646953014-85cb44e25828"
     image_urls: list[str] = field(default_factory=list)
     directory_paths: list[str] = field(default_factory=list)
     creation_metadata: dict[str, Any] = field(default_factory=dict)
@@ -501,4 +506,3 @@ class BulkEnrichmentResult:
     acknowledged_at: datetime | None = None
     created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     updated_at: datetime = field(default_factory=lambda: datetime.now(UTC))
-

@@ -22,9 +22,6 @@ import uuid
 from decimal import Decimal
 from typing import Any
 
-import pytest
-from vistarae_core.domain.entities import IngestCandidate, PointOfInterest
-
 
 def create_mock_candidate(
     poi_name: str = "Mount Rainier Peak",

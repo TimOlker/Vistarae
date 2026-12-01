@@ -22,6 +22,7 @@ import asyncio
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+
 from services.poi.services.enhanced_location_resolver import (
     EnhancedLocationResolver,
 )
@@ -37,11 +38,7 @@ def test_enhanced_resolver_wikipedia_coordinates() -> None:
         resp.status_code = 200
         if "list=search" in url:
             resp.json.return_value = {
-                "query": {
-                    "search": [
-                        {"title": "Okapi Wildlife Reserve", "pageid": 565700}
-                    ]
-                }
+                "query": {"search": [{"title": "Okapi Wildlife Reserve", "pageid": 565700}]}
             }
         elif "prop=coordinates" in url:
             resp.json.return_value = {
@@ -107,6 +104,7 @@ def test_enhanced_resolver_gemini_fallback() -> None:
     resolver = EnhancedLocationResolver(http_client=mock_client, gemini_client=mock_genai)
     # Ensure env var is set for test
     import os
+
     os.environ["GEMINI_API_KEY"] = "mock_key_for_test"
 
     try:
@@ -140,12 +138,11 @@ def test_enhanced_resolver_gemini_transliteration_yemen() -> None:
 
     resolver = EnhancedLocationResolver(http_client=mock_client, gemini_client=mock_genai)
     import os
+
     os.environ["GEMINI_API_KEY"] = "mock_key_for_test"
 
     try:
-        candidates = asyncio.run(
-            resolver.resolve_canonical_poi("Barakesh", country_hint="Yemen")
-        )
+        candidates = asyncio.run(resolver.resolve_canonical_poi("Barakesh", country_hint="Yemen"))
         canonical = next((c for c in candidates if c.canonical_name == "Baraqish"), None)
         assert canonical is not None
         assert canonical.country == "Yemen"
@@ -159,14 +156,16 @@ def test_enhanced_resolver_gemini_transliteration_yemen() -> None:
 
 def test_geocoding_service_cascades_to_enhanced_resolver() -> None:
     """Verifies GeocodingService cascades to enhanced resolver when Nominatim returns 0 results."""
-    from vistarae_core.ports.repositories import IGeocodingCacheRepository
     from vistarae_core.domain.entities import GeocodingCacheEntry
+    from vistarae_core.ports.repositories import IGeocodingCacheRepository
 
     class InMemoryGeocache(IGeocodingCacheRepository):
         def __init__(self):
             self.store = {}
+
         async def get(self, q_hash: str):
             return self.store.get(q_hash)
+
         async def set(self, entry: GeocodingCacheEntry):
             self.store[entry.query_hash] = entry
 
@@ -203,9 +202,7 @@ def test_geocoding_service_cascades_to_enhanced_resolver() -> None:
                 resp.json.return_value = []
         elif "en.wikipedia.org" in url and "list=search" in url:
             resp.json.return_value = {
-                "query": {
-                    "search": [{"title": "Okapi Wildlife Reserve", "pageid": 565700}]
-                }
+                "query": {"search": [{"title": "Okapi Wildlife Reserve", "pageid": 565700}]}
             }
         elif "en.wikipedia.org" in url and "prop=coordinates" in url:
             resp.json.return_value = {"query": {"pages": {"565700": {"coordinates": []}}}}
@@ -228,8 +225,8 @@ def test_geocoding_service_cascades_to_enhanced_resolver() -> None:
 
     # Verify both the original query and canonical query were cached!
     from services.poi.services.geocoding_service import compute_query_hash
+
     orig_hash = compute_query_hash("Okapi Faunal Reserve")
     canon_hash = compute_query_hash("Okapi Wildlife Reserve")
     assert orig_hash in cache.store
     assert canon_hash in cache.store
-

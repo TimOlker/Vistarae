@@ -43,6 +43,7 @@ from vistarae_core.schemas.filter_rule import (
 )
 
 from services.poi.dependencies import get_current_user, get_filter_rule_repo
+from services.poi.services.filter_rule_seeder import seed_default_filter_rules
 
 router = APIRouter(prefix="/pois/filter-rules", tags=["filter-rules"])
 
@@ -72,8 +73,14 @@ async def list_filter_rules(
     current_user: User = Depends(get_current_user),
     repo: IFilterRuleRepository = Depends(get_filter_rule_repo),
 ) -> FilterRuleListResponse:
-    """Retrieves all saved filter rules owned by the authenticated traveler."""
+    """Retrieves all saved filter rules owned by the authenticated traveler.
+
+    If the user has no saved rules, prepopulates default custom queries.
+    """
     rules = await repo.list_by_user(current_user.id)
+    if not rules:
+        await seed_default_filter_rules(current_user.id, repo)
+        rules = await repo.list_by_user(current_user.id)
     items = [_entity_to_response(r) for r in rules]
     return FilterRuleListResponse(items=items, total=len(items))
 

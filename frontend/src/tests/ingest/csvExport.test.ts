@@ -18,7 +18,6 @@ import { describe, expect, it } from "vitest";
 import { UTF8_BOM } from "../../types/export-schema";
 import {
   exportWorkbenchCandidatesToCsv,
-  serializeCandidateToRow,
 } from "../../utils/csvExport";
 import {
   getSampleWorkbenchCandidates,
@@ -27,7 +26,7 @@ import {
 } from "../fixtures/exportFixtures";
 
 describe("exportWorkbenchCandidatesToCsv", () => {
-  it("serializes all 37 canonical headers and fields", () => {
+  it("serializes all 38 canonical headers and fields", () => {
     const candidates = getSampleWorkbenchCandidates();
     const result = exportWorkbenchCandidatesToCsv(candidates, {
       triggerDownload: false,
@@ -40,7 +39,7 @@ describe("exportWorkbenchCandidatesToCsv", () => {
     expect(lines.length).toBe(3); // Header + 2 rows
 
     const headerCols = lines[0].split(",");
-    expect(headerCols.length).toBe(37);
+    expect(headerCols.length).toBe(38);
     expect(headerCols[0]).toBe("Candidate ID");
     expect(headerCols[2]).toBe("POI Name");
   });

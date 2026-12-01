@@ -31,6 +31,7 @@ import {
   forwardSearch,
   forwardGeocode,
   reverseGeocode,
+  extractCoordinatesFromUrl,
   ForwardSearchResult,
   ReverseGeocodeResponse,
 } from "../../services/geocodeService";
@@ -89,9 +90,18 @@ export const LocationFinderModal: React.FC<LocationFinderModalProps> = ({
   const mapInstanceRef = useRef<maplibregl.Map | null>(null);
   const markerRef = useRef<maplibregl.Marker | null>(null);
 
+  const validInitialLat =
+    typeof initialLat === "number" && !isNaN(initialLat) && initialLat !== 0
+      ? initialLat
+      : 37.8651;
+  const validInitialLng =
+    typeof initialLng === "number" && !isNaN(initialLng) && initialLng !== 0
+      ? initialLng
+      : -119.5383;
+
   // Selected Pin Coordinates
-  const [selectedLat, setSelectedLat] = useState<number>(initialLat);
-  const [selectedLng, setSelectedLng] = useState<number>(initialLng);
+  const [selectedLat, setSelectedLat] = useState<number>(validInitialLat);
+  const [selectedLng, setSelectedLng] = useState<number>(validInitialLng);
 
   // Search state
   const [searchQuery, setSearchQuery] = useState(initialQuery || "");
@@ -126,6 +136,14 @@ export const LocationFinderModal: React.FC<LocationFinderModalProps> = ({
       setSpecificityWarning(null);
       setSearchQuery(initialQuery || "");
       setSearchResults([]);
+
+      const map = mapInstanceRef.current;
+      const marker = markerRef.current;
+      if (map && marker) {
+        map.setCenter([validLng, validLat]);
+        marker.setLngLat([validLng, validLat]);
+        map.resize();
+      }
     }
   }, [isOpen, initialLat, initialLng, initialQuery]);
 
@@ -133,9 +151,18 @@ export const LocationFinderModal: React.FC<LocationFinderModalProps> = ({
   useEffect(() => {
     if (!isOpen || !mapContainerRef.current) return;
 
+    const validLat =
+      typeof initialLat === "number" && !isNaN(initialLat) && initialLat !== 0
+        ? initialLat
+        : 37.8651;
+    const validLng =
+      typeof initialLng === "number" && !isNaN(initialLng) && initialLng !== 0
+        ? initialLng
+        : -119.5383;
+    const initialCenter: [number, number] = [validLng, validLat];
+
     const layerConfig =
       availableLayers.find((l) => l.id === activeLayerId) || availableLayers[0];
-    const initialCenter: [number, number] = [selectedLng, selectedLat];
 
     const map = new maplibregl.Map({
       container: mapContainerRef.current,
@@ -152,6 +179,18 @@ export const LocationFinderModal: React.FC<LocationFinderModalProps> = ({
       new maplibregl.NavigationControl({ showCompass: true }),
       "top-right",
     );
+
+    map.on("load", () => {
+      map.resize();
+      map.setCenter(initialCenter);
+    });
+
+    const rafId = requestAnimationFrame(() => {
+      map.resize();
+    });
+    const timerId = setTimeout(() => {
+      map.resize();
+    }, 150);
 
     // Create Pin Marker
     const markerEl = document.createElement("div");
@@ -190,11 +229,13 @@ export const LocationFinderModal: React.FC<LocationFinderModalProps> = ({
     markerRef.current = marker;
 
     return () => {
+      cancelAnimationFrame(rafId);
+      clearTimeout(timerId);
       map.remove();
       mapInstanceRef.current = null;
       markerRef.current = null;
     };
-  }, [isOpen]);
+  }, [isOpen, initialLat, initialLng]);
 
   // Handle Layer Switch
   const handleSwitchLayer = (layerId: MapLayerId) => {
@@ -231,6 +272,45 @@ export const LocationFinderModal: React.FC<LocationFinderModalProps> = ({
     setIsSearching(true);
     debounceTimerRef.current = setTimeout(async () => {
       try {
+        const trimmedVal = val.trim();
+        const isUrl = /^https?:\/\//i.test(trimmedVal) || /^www\./i.test(trimmedVal) || /^[a-z0-9-]+(\.[a-z0-9-]+)+\/[^\s]*$/i.test(trimmedVal);
+
+        if (isUrl) {
+          const normalizedUrl = /^https?:\/\//i.test(trimmedVal) ? trimmedVal : `https://${trimmedVal}`;
+          try {
+            const urlResult = await extractCoordinatesFromUrl(normalizedUrl);
+            if (urlResult.latitude != null && urlResult.longitude != null) {
+              const displayName = [
+                urlResult.place_name || trimmedVal,
+                urlResult.city || urlResult.locality,
+                urlResult.state_province,
+                urlResult.country,
+              ]
+                .filter(Boolean)
+                .join(", ");
+
+              const parsedMatch: ForwardSearchResult = {
+                lat: urlResult.latitude,
+                lng: urlResult.longitude,
+                display_name: displayName,
+                name: urlResult.place_name || trimmedVal,
+                type: "landmark",
+                class: "url_extraction",
+                suggestedZoom: 16,
+                isSpecificLandmark: true,
+              };
+
+              // Auto-navigate to the scraped coordinates directly
+              handleSelectMatch(parsedMatch);
+              setSearchResults([parsedMatch]);
+              setShowResultsDropdown(false);
+              return;
+            }
+          } catch (err) {
+            console.warn("Failed extracting coordinates from URL", err);
+          }
+        }
+
         let results = await forwardSearch(val, 5);
         if (results.length === 0) {
           try {
@@ -325,7 +405,7 @@ export const LocationFinderModal: React.FC<LocationFinderModalProps> = ({
   return (
     <div
       className="modal-backdrop fade-in"
-      onClick={onClose}
+      data-testid="location-finder-backdrop"
       style={{
         position: "fixed",
         top: 0,
@@ -418,7 +498,7 @@ export const LocationFinderModal: React.FC<LocationFinderModalProps> = ({
               </div>
               <input
                 type="text"
-                placeholder="Search landmarks, attractions, or cities (e.g. Mount Rushmore, Paris)..."
+                placeholder="Search landmarks, attractions, cities, or paste a website URL (e.g. Wikipedia)..."
                 value={searchQuery}
                 onChange={handleSearchInput}
                 onFocus={() => {

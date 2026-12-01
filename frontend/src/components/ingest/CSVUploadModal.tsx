@@ -98,7 +98,10 @@ export const CSVUploadModal: React.FC<CSVUploadModalProps> = ({
       try {
         const lists = await apiFetch<Array<{ id: string; title: string }>>("/api/lists");
         if (Array.isArray(lists)) {
-          setExistingLists(lists);
+          const sorted = [...lists].sort((a, b) =>
+            a.title.localeCompare(b.title, undefined, { sensitivity: "base" })
+          );
+          setExistingLists(sorted);
         }
       } catch {
         // Silently ignore if lists fail to fetch

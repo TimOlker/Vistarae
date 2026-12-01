@@ -44,15 +44,15 @@ class SourceType(StrEnum):
 class AddressRecord(StrictBaseModel):
     """Immutable structured address value object representing a geographic location."""
 
-    street: str | None = Field(None, max_length=255, description="Street address line")
-    city: str | None = Field(None, max_length=100, description="Municipality or locality")
+    street: str | None = Field(default=None, max_length=255, description="Street address line")
+    city: str | None = Field(default=None, max_length=100, description="Municipality or locality")
     state_province: str | None = Field(
-        None, max_length=100, description="Normalized state/province"
+        default=None, max_length=100, description="Normalized state/province"
     )
-    country: str = Field(
-        ..., min_length=2, max_length=100, description="Normalized English standard country name"
+    country: str | None = Field(
+        default=None, max_length=100, description="Normalized English standard country name"
     )
-    postal_code: str | None = Field(None, max_length=32, description="Postal or ZIP code")
+    postal_code: str | None = Field(default=None, max_length=32, description="Postal or ZIP code")
     country_code: str | None = Field(
         default=None, max_length=2, description="ISO 3166-1 alpha-2 code"
     )
@@ -66,60 +66,16 @@ class AddressRecord(StrictBaseModel):
     raw_geocoding: dict[str, Any] | None = Field(
         default=None, description="Full raw geocoding response"
     )
-
-    country_code: str | None = Field(
-        default=None, max_length=2, description="ISO 3166-1 alpha-2 code"
-    )
-
-    admin_level_1: str | None = Field(default=None, max_length=100, description="State or province")
-
-    admin_level_2: str | None = Field(
-        default=None, max_length=100, description="County or district"
-    )
-
-    locality: str | None = Field(
-        default=None, max_length=150, description="City, town, or locality"
-    )
-
-    raw_geocoding: dict[str, Any] | None = Field(
-        default=None, description="Full raw geocoding response"
-    )
-    country_code: str | None = Field(
-        default=None, max_length=2, description="ISO 3166-1 alpha-2 code"
-    )
-    admin_level_1: str | None = Field(default=None, max_length=100, description="State or province")
-    admin_level_2: str | None = Field(
-        default=None, max_length=100, description="County or district"
-    )
-    locality: str | None = Field(
-        default=None, max_length=150, description="City, town, or locality"
-    )
-    raw_geocoding: dict[str, Any] | None = Field(
-        default=None, description="Full raw geocoding response"
-    )
-
-    country_code: str | None = Field(
-        default=None, max_length=2, description="ISO 3166-1 alpha-2 code"
-    )
-
-    admin_level_1: str | None = Field(default=None, max_length=100, description="State or province")
-
-    admin_level_2: str | None = Field(
-        default=None, max_length=100, description="County or district"
-    )
-
-    locality: str | None = Field(
-        default=None, max_length=150, description="City, town, or locality"
-    )
-
-    raw_geocoding: dict[str, Any] | None = Field(
-        default=None, description="Full raw geocoding response"
+    skip_address: bool = Field(
+        default=False, description="Flag indicating address was explicitly skipped or unavailable"
     )
 
     @field_validator("country")
     @classmethod
-    def validate_country(cls, v: str) -> str:
-        """Validates country name or code is non-empty after stripping."""
+    def validate_country(cls, v: str | None) -> str | None:
+        """Validates country name or code is non-empty after stripping if provided."""
+        if v is None:
+            return None
         val = v.strip()
         if len(val) < 2:
             raise ValueError("Country name or code must be at least 2 characters")
@@ -308,6 +264,9 @@ class FilterOperator(StrEnum):
     LACKS_TAG = "lacks_tag"
     IN_LIST = "in_list"
     NOT_IN_LIST = "not_in_list"
+    PRESET = "preset"
+    AFTER = "after"
+    BEFORE = "before"
 
 
 class FilterConjunction(StrEnum):

@@ -23,6 +23,7 @@ Strict validation via StrictBaseModel (extra='forbid', str_strip_whitespace=True
 from __future__ import annotations
 
 from datetime import date, datetime
+from decimal import Decimal
 from enum import StrEnum
 from typing import Any, Literal
 from uuid import UUID
@@ -36,35 +37,19 @@ from vistarae_core.domain.value_objects import (
     VisitState,
 )
 from vistarae_core.schemas.base import StrictBaseModel
+from vistarae_core.schemas.list import (
+    ListCreateRequest as ListCreateRequest,
+)
+from vistarae_core.schemas.list import (
+    ListResponse as ListResponse,
+)
+from vistarae_core.schemas.list import (
+    ListSummaryResponse as ListSummaryResponse,
+)
+from vistarae_core.schemas.list import (
+    ListUpdateRequest as ListUpdateRequest,
+)
 from vistarae_core.schemas.tag import TagResponse
-
-
-class ListResponse(StrictBaseModel):
-    """Curated list response model."""
-
-    id: UUID = Field(..., description="List unique identifier")
-    user_id: UUID = Field(..., description="Owner user identifier")
-    title: str = Field(..., description="List title")
-    description: str | None = Field(default=None, description="List description")
-    is_public: bool = Field(default=False, description="Public shareability flag")
-    created_at: datetime = Field(..., description="Creation timestamp")
-    updated_at: datetime = Field(..., description="Last update timestamp")
-
-
-class ListCreateRequest(StrictBaseModel):
-    """Request model for creating a curated list."""
-
-    title: str = Field(..., min_length=1, max_length=200, description="List title")
-    description: str | None = Field(default=None, description="List description")
-    is_public: bool = Field(default=False, description="Public shareability flag")
-
-
-class ListUpdateRequest(StrictBaseModel):
-    """Request model for updating a curated list."""
-
-    title: str | None = Field(default=None, min_length=1, max_length=200, description="List title")
-    description: str | None = Field(default=None, description="List description")
-    is_public: bool | None = Field(default=None, description="Public shareability flag")
 
 
 class POIResponse(StrictBaseModel):
@@ -82,7 +67,11 @@ class POIResponse(StrictBaseModel):
         default=None, description="Experiential rationale explaining why a tourist should visit"
     )
     address: str | None = Field(default=None, description="Geocoded street address")
+    street_address: str | None = Field(default=None, description="Top-level street address")
     city: str | None = Field(default=None, description="City or municipality")
+    state_province: str | None = Field(default=None, description="State or province")
+    postal_code: str | None = Field(default=None, description="Postal or ZIP code")
+    country: str | None = Field(default=None, description="Country name")
     country_code: str = Field(default="US", description="ISO 3166-1 alpha-2 country code")
     admin_level_1: str | None = Field(
         default=None, description="State, province, or primary division"
@@ -112,6 +101,10 @@ class POIResponse(StrictBaseModel):
     wiki_url: str | None = Field(default=None, description="Wikipedia or Wikidata reference")
     related_websites: list[dict[str, Any]] = Field(
         default_factory=list, description="Related external websites (name and url)"
+    )
+    hero_image_url: str = Field(
+        default="https://images.unsplash.com/photo-1488646953014-85cb44e25828",
+        description="Hero photo URL",
     )
     image_urls: list[str] = Field(default_factory=list, description="Array of image URLs")
     directory_paths: list[str] = Field(
@@ -202,6 +195,7 @@ class POICreateRequest(StrictBaseModel):
     name: str = Field(..., min_length=1, max_length=255, description="POI canonical name")
     lon: float = Field(..., ge=-180.0, le=180.0, description="Longitude in degrees (WGS-84)")
     lat: float = Field(..., ge=-90.0, le=90.0, description="Latitude in degrees (WGS-84)")
+    hero_image_url: str = Field(..., min_length=1, max_length=1000, description="Hero photo URL")
     parent_poi_id: UUID | None = Field(default=None, description="Optional macro-site parent UUID")
     description: str | None = Field(default=None, description="Rich description or markdown")
     reason_to_visit: str | None = Field(
@@ -211,7 +205,12 @@ class POICreateRequest(StrictBaseModel):
         default=None, description="Array of structured international address records"
     )
     address: str | None = Field(default=None, max_length=500, description="Street address")
+    street_address: str | None = Field(default=None, max_length=255, description="Street address")
     city: str | None = Field(default=None, max_length=100, description="City or municipality")
+    state_province: str | None = Field(
+        default=None, max_length=100, description="State or province"
+    )
+    postal_code: str | None = Field(default=None, max_length=32, description="Postal or ZIP code")
     country_code: str | None = Field(
         default=None, max_length=2, description="ISO 3166-1 alpha-2 country code"
     )
@@ -315,7 +314,15 @@ class POIUpdateRequest(StrictBaseModel):
         default=None, description="Structured international address records"
     )
     address: str | None = Field(default=None, max_length=500, description="Street address")
+    street_address: str | None = Field(default=None, max_length=255, description="Street address")
     city: str | None = Field(default=None, max_length=100, description="City or municipality")
+    state_province: str | None = Field(
+        default=None, max_length=100, description="State or province"
+    )
+    postal_code: str | None = Field(default=None, max_length=32, description="Postal or ZIP code")
+    hero_image_url: str | None = Field(
+        default=None, min_length=1, max_length=1000, description="Hero photo URL"
+    )
     country_code: str | None = Field(
         default=None, max_length=2, description="ISO 3166-1 alpha-2 country code"
     )
@@ -477,7 +484,9 @@ class ForwardGeocodeResponse(StrictBaseModel):
     latitude: float | None = Field(default=None, description="Resolved latitude")
     longitude: float | None = Field(default=None, description="Resolved longitude")
     resolved_name: str | None = Field(
-        default=None, max_length=255, description="Canonical POI name if resolved via alias or knowledge base"
+        default=None,
+        max_length=255,
+        description="Canonical POI name if resolved via alias or knowledge base",
     )
     street: str | None = Field(default=None, max_length=255, description="Street address")
     city: str | None = Field(default=None, max_length=100, description="City or municipality")
@@ -507,17 +516,33 @@ class ExtractUrlCoordinatesResponse(StrictBaseModel):
 
     latitude: float | None = Field(default=None, description="Extracted or resolved latitude")
     longitude: float | None = Field(default=None, description="Extracted or resolved longitude")
-    place_name: str | None = Field(default=None, description="Place or attraction name extracted from page")
+    place_name: str | None = Field(
+        default=None, description="Place or attraction name extracted from page"
+    )
     extraction_source: str = Field(default="unknown", description="Source of extraction")
-    street: str | None = Field(default=None, max_length=255, description="Street address if resolved")
-    city: str | None = Field(default=None, max_length=100, description="City or municipality if resolved")
+    street: str | None = Field(
+        default=None, max_length=255, description="Street address if resolved"
+    )
+    city: str | None = Field(
+        default=None, max_length=100, description="City or municipality if resolved"
+    )
     locality: str | None = Field(default=None, max_length=150, description="City or locality")
-    state_province: str | None = Field(default=None, max_length=100, description="State or province if resolved")
+    state_province: str | None = Field(
+        default=None, max_length=100, description="State or province if resolved"
+    )
     admin_level_1: str | None = Field(default=None, max_length=100, description="State or province")
-    admin_level_2: str | None = Field(default=None, max_length=100, description="County or district")
-    country: str | None = Field(default=None, max_length=100, description="Country name if resolved")
-    postal_code: str | None = Field(default=None, max_length=32, description="Postal code if resolved")
-    country_code: str | None = Field(default=None, max_length=2, description="ISO 3166-1 alpha-2 code")
+    admin_level_2: str | None = Field(
+        default=None, max_length=100, description="County or district"
+    )
+    country: str | None = Field(
+        default=None, max_length=100, description="Country name if resolved"
+    )
+    postal_code: str | None = Field(
+        default=None, max_length=32, description="Postal code if resolved"
+    )
+    country_code: str | None = Field(
+        default=None, max_length=2, description="ISO 3166-1 alpha-2 code"
+    )
 
 
 class POIMergeRequest(StrictBaseModel):
@@ -565,6 +590,7 @@ class BulkEditAction(StrEnum):
     ADD_TO_LIST = "add_to_list"
     REMOVE_FROM_LIST = "remove_from_list"
     UPDATE_ADDRESS = "update_address"
+    MULTI_FIELD = "multi_field"
 
 
 class BulkAddressUpdatePayload(StrictBaseModel):
@@ -578,6 +604,39 @@ class BulkAddressUpdatePayload(StrictBaseModel):
     )
 
 
+class BulkMultiFieldPayload(StrictBaseModel):
+    """Parameters for multi-field bulk editing without re-geocoding."""
+
+    street_address: str | None = Field(
+        default=None, max_length=255, description="Updated street address"
+    )
+    city: str | None = Field(default=None, max_length=100, description="Updated city")
+    state_province: str | None = Field(
+        default=None, max_length=100, description="Updated state or province"
+    )
+    admin_level_1: str | None = Field(
+        default=None, max_length=100, description="Updated admin level 1"
+    )
+    admin_level_2: str | None = Field(
+        default=None, max_length=100, description="Updated admin level 2"
+    )
+    country: str | None = Field(default=None, max_length=100, description="Updated country")
+    postal_code: str | None = Field(default=None, max_length=32, description="Updated postal code")
+    recommended_duration_hours: Decimal | float | None = Field(
+        default=None, ge=0.0, le=24.0, description="Updated recommended duration in hours"
+    )
+    recommended_visit_days: int | None = Field(
+        default=None, ge=0, le=365, description="Updated recommended visit days"
+    )
+    visited_date: str | None = Field(
+        default=None,
+        pattern=r"^\d{4}-\d{2}-\d{2}$",
+        description="Visited date to append (YYYY-MM-DD)",
+    )
+    add_tag: str | None = Field(default=None, max_length=50, description="Tag to add idempotently")
+    delete_tag: str | None = Field(default=None, max_length=50, description="Tag to remove safely")
+
+
 class BulkEditPayload(StrictBaseModel):
     """Context-specific parameters for bulk POI mutations."""
 
@@ -587,6 +646,7 @@ class BulkEditPayload(StrictBaseModel):
     tag_name: str | None = Field(default=None, max_length=50)
     list_id: UUID | None = None
     address: BulkAddressUpdatePayload | None = None
+    multi_field: BulkMultiFieldPayload | None = None
 
 
 class BulkEditRequest(StrictBaseModel):
@@ -620,6 +680,9 @@ class BulkOperationResponse(StrictBaseModel):
     """Response payload for bulk mutations."""
 
     modified_count: int = Field(..., description="Count of modified associations")
+    remaining_in_list_count: int | None = Field(
+        default=None, description="Count of remaining POIs in list when action is remove_from_list"
+    )
 
 
 class BulkDeleteResponse(StrictBaseModel):
@@ -631,3 +694,5 @@ class BulkDeleteResponse(StrictBaseModel):
 POIResponse.model_rebuild()
 POICreateRequest.model_rebuild()
 POIUpdateRequest.model_rebuild()
+BulkMultiFieldPayload.model_rebuild()
+BulkEditPayload.model_rebuild()

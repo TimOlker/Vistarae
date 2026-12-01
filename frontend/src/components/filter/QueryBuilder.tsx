@@ -22,6 +22,7 @@ export interface QueryBuilderProps {
   queryGroup: QueryGroup;
   onChange: (updated: QueryGroup) => void;
   depth?: number;
+  availableLists?: { id: string; title: string }[];
 }
 
 const FIELD_OPTIONS = [
@@ -34,7 +35,9 @@ const FIELD_OPTIONS = [
   { value: "visit_pending", label: "Visit Pending" },
   { value: "has_parent", label: "Has Parent (Sub-location)" },
   { value: "tag", label: "Taxonomy Tag" },
-  { value: "list_id", label: "Curated List ID" },
+  { value: "list_id", label: "List" },
+  { value: "audit_status", label: "Audit Status" },
+  { value: "date_added", label: "Date Added" },
 ];
 
 function getOperatorsForField(
@@ -79,9 +82,23 @@ function getOperatorsForField(
         { value: "lacks_tag", label: "lacks tag" },
       ];
     case "list_id":
+    case "list":
       return [
         { value: "in_list", label: "in list" },
         { value: "not_in_list", label: "not in list" },
+      ];
+    case "audit_status":
+      return [
+        { value: "equals", label: "equals (==)" },
+        { value: "not_equals", label: "does not equal (!=)" },
+      ];
+    case "date_added":
+    case "created_at":
+      return [
+        { value: "preset", label: "preset" },
+        { value: "after", label: "after (>=)" },
+        { value: "before", label: "before (<=)" },
+        { value: "equals", label: "on date (=)" },
       ];
     default:
       return [{ value: "equals", label: "equals" }];
@@ -92,6 +109,7 @@ export const QueryBuilder: React.FC<QueryBuilderProps> = ({
   queryGroup,
   onChange,
   depth = 0,
+  availableLists = [],
 }) => {
   const isAnd = queryGroup.conjunction !== "OR";
 
@@ -211,6 +229,7 @@ export const QueryBuilder: React.FC<QueryBuilderProps> = ({
                   queryGroup={ruleNode as QueryGroup}
                   onChange={(updated) => handleUpdateSubGroup(idx, updated)}
                   depth={depth + 1}
+                  availableLists={availableLists}
                 />
                 <button
                   type="button"
@@ -261,11 +280,26 @@ export const QueryBuilder: React.FC<QueryBuilderProps> = ({
                 onChange={(e) => {
                   const nextField = e.target.value;
                   const ops = getOperatorsForField(nextField);
+                  let defaultValue: any = "";
+                  if (nextField === "rating") defaultValue = 4;
+                  else if (
+                    nextField === "already_visited" ||
+                    nextField === "visit_pending" ||
+                    nextField === "has_parent"
+                  )
+                    defaultValue = true;
+                  else if (nextField === "visit_state") defaultValue = "not_visited";
+                  else if (nextField === "audit_status") defaultValue = "needs_action";
+                  else if (nextField === "date_added" || nextField === "created_at")
+                    defaultValue = "last_30_days";
+                  else if (nextField === "list_id" || nextField === "list")
+                    defaultValue = availableLists?.[0]?.id || "";
+
                   handleUpdateClause(idx, {
                     ...clause,
                     field: nextField,
                     operator: ops[0].value,
-                    value: nextField === "rating" ? 4 : "",
+                    value: defaultValue,
                   });
                 }}
                 style={{
@@ -287,12 +321,26 @@ export const QueryBuilder: React.FC<QueryBuilderProps> = ({
               <select
                 aria-label="Filter operator"
                 value={clause.operator}
-                onChange={(e) =>
+                onChange={(e) => {
+                  const nextOp = e.target.value;
+                  let nextVal = clause.value;
+                  if (clause.field === "date_added" || clause.field === "created_at") {
+                    if (nextOp === "preset") {
+                      if (!["all_time", "today", "last_7_days", "last_30_days"].includes(String(nextVal))) {
+                        nextVal = "last_30_days";
+                      }
+                    } else if (["after", "before", "equals"].includes(nextOp)) {
+                      if (["all_time", "today", "last_7_days", "last_30_days"].includes(String(nextVal)) || !nextVal) {
+                        nextVal = new Date().toISOString().slice(0, 10);
+                      }
+                    }
+                  }
                   handleUpdateClause(idx, {
                     ...clause,
-                    operator: e.target.value,
-                  })
-                }
+                    operator: nextOp,
+                    value: nextVal,
+                  });
+                }}
                 style={{
                   padding: "4px 8px",
                   fontSize: "12px",
@@ -385,6 +433,121 @@ export const QueryBuilder: React.FC<QueryBuilderProps> = ({
                       <option value={1}>1 Star ★☆☆☆☆</option>
                       <option value={0}>0 Stars (Unrated)</option>
                     </select>
+                  ) : clause.field === "audit_status" ? (
+                    <select
+                      aria-label="Audit status value"
+                      value={String(clause.value || "needs_action")}
+                      onChange={(e) =>
+                        handleUpdateClause(idx, {
+                          ...clause,
+                          value: e.target.value,
+                        })
+                      }
+                      style={{
+                        padding: "4px 8px",
+                        fontSize: "12px",
+                        borderRadius: "4px",
+                        border: "1px solid var(--border-color, #cbd5e1)",
+                        backgroundColor: "var(--bg-surface, #ffffff)",
+                      }}
+                    >
+                      <option value="needs_action">Needs Action</option>
+                      <option value="complete">Complete</option>
+                      <option value="missing_address">Missing Address</option>
+                      <option value="missing_websites">Missing Websites</option>
+                    </select>
+                  ) : clause.field === "list_id" || clause.field === "list" ? (
+                    availableLists && availableLists.length > 0 ? (
+                      <select
+                        aria-label="Curated list value"
+                        value={String(clause.value || "")}
+                        onChange={(e) =>
+                          handleUpdateClause(idx, {
+                            ...clause,
+                            value: e.target.value,
+                          })
+                        }
+                        style={{
+                          padding: "4px 8px",
+                          fontSize: "12px",
+                          borderRadius: "4px",
+                          border: "1px solid var(--border-color, #cbd5e1)",
+                          backgroundColor: "var(--bg-surface, #ffffff)",
+                        }}
+                      >
+                        <option value="">Select a list...</option>
+                        {availableLists.map((l) => (
+                          <option key={l.id} value={l.id}>
+                            {l.title}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input
+                        type="text"
+                        aria-label="Filter text value"
+                        placeholder="Enter list UUID..."
+                        value={clause.value ?? ""}
+                        onChange={(e) =>
+                          handleUpdateClause(idx, {
+                            ...clause,
+                            value: e.target.value,
+                          })
+                        }
+                        style={{
+                          padding: "4px 8px",
+                          fontSize: "12px",
+                          borderRadius: "4px",
+                          border: "1px solid var(--border-color, #cbd5e1)",
+                          minWidth: "140px",
+                          flex: 1,
+                        }}
+                      />
+                    )
+                  ) : clause.field === "date_added" || clause.field === "created_at" ? (
+                    clause.operator === "preset" ? (
+                      <select
+                        aria-label="Date added preset value"
+                        value={String(clause.value || "last_30_days")}
+                        onChange={(e) =>
+                          handleUpdateClause(idx, {
+                            ...clause,
+                            value: e.target.value,
+                          })
+                        }
+                        style={{
+                          padding: "4px 8px",
+                          fontSize: "12px",
+                          borderRadius: "4px",
+                          border: "1px solid var(--border-color, #cbd5e1)",
+                          backgroundColor: "var(--bg-surface, #ffffff)",
+                        }}
+                      >
+                        <option value="all_time">All Time</option>
+                        <option value="today">Today</option>
+                        <option value="last_7_days">Last 7 Days</option>
+                        <option value="last_30_days">Last 30 Days</option>
+                      </select>
+                    ) : (
+                      <input
+                        type="date"
+                        aria-label="Date value"
+                        value={String(clause.value || "")}
+                        onChange={(e) =>
+                          handleUpdateClause(idx, {
+                            ...clause,
+                            value: e.target.value,
+                          })
+                        }
+                        style={{
+                          padding: "4px 8px",
+                          fontSize: "12px",
+                          borderRadius: "4px",
+                          border: "1px solid var(--border-color, #cbd5e1)",
+                          backgroundColor: "var(--bg-surface, #ffffff)",
+                        }}
+                      />
+                    )
                   ) : (
                     <input
                       type="text"

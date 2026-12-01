@@ -1,0 +1,492 @@
+openapi: 3.1.0
+info:
+  title: Vistarae POI Source, Lists & Explorer Bulk Operations API
+  version: 1.0.0
+  description: Authoritative OpenAPI contracts for POI source tracking, list curation, completeness auditing, and Explorer bulk operations.
+
+paths:
+  /api/pois:
+    get:
+      summary: List and filter POIs with address parity and audit filtering
+      operationId: listPois
+      parameters:
+        - name: list_ids
+          in: query
+          required: false
+          schema:
+            type: array
+            items:
+              type: string
+              format: uuid
+        - name: audit_status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [all, complete, needs_action, missing_address, missing_websites]
+            default: all
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 100
+      responses:
+        '200':
+          description: Filtered list of POIs
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/POIResponse'
+
+  /api/pois/bulk-edit:
+    post:
+      summary: Multi-field or single-action atomic bulk update across selected POIs
+      operationId: bulkEditPois
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BulkEditRequest'
+      responses:
+        '200':
+          description: Bulk edit executed successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BulkOperationResponse'
+        '422':
+          description: Validation error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+
+  /api/pois/bulk-lists:
+    post:
+      summary: Bulk attach or detach curated list memberships
+      operationId: bulkLists
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BulkListsRequest'
+      responses:
+        '200':
+          description: List associations updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BulkListOperationResponse'
+        '404':
+          description: Target list not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+
+  /api/pois/{poi_id}/lists/{list_id}:
+    delete:
+      summary: Remove a specific list membership from a single POI (used in POI Detail Drawer)
+      operationId: removePoiFromList
+      parameters:
+        - name: poi_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: list_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: POI removed from list successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BulkListOperationResponse'
+        '404':
+          description: POI or List not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+
+  /api/lists:
+    get:
+      summary: List all curated lists for current user sorted alphabetically
+      operationId: listCuratedLists
+      parameters:
+        - name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            default: title_asc
+      responses:
+        '200':
+          description: Curated lists retrieved
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ListSummaryResponse'
+    post:
+      summary: Create a new curated list with case-insensitive deduplication
+      operationId: createCuratedList
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ListCreateRequest'
+      responses:
+        '201':
+          description: List created or existing matching list returned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListSummaryResponse'
+
+  /api/lists/{id}:
+    delete:
+      summary: Delete an empty or unneeded curated list
+      operationId: deleteCuratedList
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: List deleted successfully
+        '404':
+          description: List not found
+
+components:
+  schemas:
+    AddressRecord:
+      type: object
+      required:
+        - country
+      properties:
+        street:
+          type: string
+          nullable: true
+          maxLength: 255
+        postal_code:
+          type: string
+          nullable: true
+          maxLength: 32
+        locality:
+          type: string
+          nullable: true
+          maxLength: 150
+        admin_level_2:
+          type: string
+          nullable: true
+          maxLength: 100
+        admin_level_1:
+          type: string
+          nullable: true
+          maxLength: 100
+        country:
+          type: string
+          minLength: 2
+          maxLength: 100
+        country_code:
+          type: string
+          default: "US"
+          maxLength: 2
+        skip_address:
+          type: boolean
+          default: false
+
+    POIResponse:
+      type: object
+      required:
+        - id
+        - user_id
+        - name
+        - hero_image_url
+        - lat
+        - lon
+        - country_code
+        - source_type
+        - is_complete
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        hero_image_url:
+          type: string
+          description: Mandatory photo URL
+        lat:
+          type: number
+        lon:
+          type: number
+        street_address:
+          type: string
+          nullable: true
+        city:
+          type: string
+          nullable: true
+        state_province:
+          type: string
+          nullable: true
+        admin_level_1:
+          type: string
+          nullable: true
+        admin_level_2:
+          type: string
+          nullable: true
+        locality:
+          type: string
+          nullable: true
+        country:
+          type: string
+          nullable: true
+        country_code:
+          type: string
+        postal_code:
+          type: string
+          nullable: true
+        addresses:
+          type: array
+          items:
+            $ref: '#/components/schemas/AddressRecord'
+        source_type:
+          type: string
+          enum: [Manual, Web, CSV, Photo]
+        source_value:
+          type: string
+          nullable: true
+        no_address:
+          type: boolean
+        no_websites:
+          type: boolean
+        is_complete:
+          type: boolean
+        missing_criteria:
+          type: array
+          items:
+            type: string
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    BulkEditRequest:
+      type: object
+      required:
+        - poi_ids
+        - action
+        - payload
+      properties:
+        poi_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          maxItems: 500
+        action:
+          type: string
+          enum:
+            - multi_field
+            - set_rating
+            - add_visit_date
+            - set_visit_again
+            - add_tag
+            - remove_tag
+            - add_to_list
+            - remove_from_list
+            - update_address
+        payload:
+          type: object
+          description: Action-specific payload or BulkMultiFieldPayload for multi_field action.
+
+    BulkMultiFieldPayload:
+      type: object
+      properties:
+        address:
+          type: object
+          properties:
+            street_address:
+              type: string
+              nullable: true
+            city:
+              type: string
+              nullable: true
+            state_province:
+              type: string
+              nullable: true
+            admin_level_1:
+              type: string
+              nullable: true
+            admin_level_2:
+              type: string
+              nullable: true
+            country:
+              type: string
+              nullable: true
+            postal_code:
+              type: string
+              nullable: true
+        hero_image_url:
+          type: string
+          nullable: true
+        recommended_duration_hours:
+          type: number
+          minimum: 0.25
+          maximum: 12.0
+          nullable: true
+        recommended_visit_days:
+          type: integer
+          minimum: 1
+          maximum: 365
+          nullable: true
+        add_visited_date:
+          type: string
+          format: date
+          nullable: true
+        add_tag:
+          type: string
+          minLength: 1
+          maxLength: 50
+          nullable: true
+        remove_tag:
+          type: string
+          minLength: 1
+          maxLength: 50
+          nullable: true
+        add_to_list_id:
+          type: string
+          format: uuid
+          nullable: true
+        remove_from_list_id:
+          type: string
+          format: uuid
+          nullable: true
+
+    BulkListsRequest:
+      type: object
+      required:
+        - poi_ids
+        - list_ids
+        - action
+      properties:
+        poi_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+        list_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+        action:
+          type: string
+          enum: [attach, detach]
+
+    BulkOperationResponse:
+      type: object
+      required:
+        - modified_count
+      properties:
+        modified_count:
+          type: integer
+
+    BulkListOperationResponse:
+      type: object
+      required:
+        - modified_count
+      properties:
+        modified_count:
+          type: integer
+        remaining_in_list_count:
+          type: integer
+          nullable: true
+
+    ListCreateRequest:
+      type: object
+      required:
+        - title
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 255
+        description:
+          type: string
+          nullable: true
+
+    ListSummaryResponse:
+      type: object
+      required:
+        - id
+        - user_id
+        - title
+        - poi_count
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        description:
+          type: string
+          nullable: true
+        poi_count:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    ProblemDetails:
+      type: object
+      required:
+        - type
+        - title
+        - status
+        - detail
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+          nullable: true

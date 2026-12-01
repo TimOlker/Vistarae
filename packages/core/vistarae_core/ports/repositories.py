@@ -402,6 +402,7 @@ class IPOIRepository(Protocol):
         parent_id: UUID | None = None,
         text_query: str | None = None,
         semantic_vector: list[float] | None = None,
+        audit_status: str | None = None,
         created_after: datetime | None = None,
         created_before: datetime | None = None,
         limit: int = 50,
@@ -610,6 +611,18 @@ class IListRepository(Protocol):
 
         Returns:
             True if deleted, False otherwise.
+        """
+        ...
+
+    async def get_or_create_by_title(self, user_id: UUID, title: str) -> tuple[ListEntity, bool]:
+        """Retrieves an existing list by title (case-insensitive) or creates a new one.
+
+        Args:
+            user_id: Tenant UUID.
+            title: List title.
+
+        Returns:
+            Tuple of (ListEntity, created: bool).
         """
         ...
 
@@ -1382,9 +1395,7 @@ class IBulkEnrichmentRepository(Protocol):
         """
         ...
 
-    async def get_unacknowledged_recovery_run(
-        self, user_id: UUID
-    ) -> BulkEnrichmentResult | None:
+    async def get_unacknowledged_recovery_run(self, user_id: UUID) -> BulkEnrichmentResult | None:
         """Finds the most recent unacknowledged failed or blocked enrichment run.
 
         Queries where status IN ('BLOCKED', 'FAILED') and acknowledged_at IS NULL,
@@ -1412,4 +1423,3 @@ class IBulkEnrichmentRepository(Protocol):
             Updated BulkEnrichmentResult or None if not found.
         """
         ...
-

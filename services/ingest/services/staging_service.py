@@ -442,7 +442,9 @@ class StagingService:
         addresses_list: list[dict[str, Any]] = []
 
         # 1. Reverse geocoding fallback if coordinates exist but address is missing (REQ-ING-003, REQ-EXM-021)
-        no_address = bool(getattr(rec, "no_address", False) or (isinstance(rec, dict) and rec.get("no_address")))
+        no_address = bool(
+            getattr(rec, "no_address", False) or (isinstance(rec, dict) and rec.get("no_address"))
+        )
         if lat is not None and lon is not None and not street and not no_address:
             rev_addrs = await self._reverse_geocode_candidate(lat, lon)
             if rev_addrs:
@@ -1185,7 +1187,12 @@ class StagingService:
             addresses_list: list[dict[str, Any]] = []
 
             # 1. Reverse geocoding fallback (REQ-ING-003, REQ-EXM-021)
-            if lat is not None and lon is not None and not street and not bool(getattr(rec, "no_address", False)):
+            if (
+                lat is not None
+                and lon is not None
+                and not street
+                and not bool(getattr(rec, "no_address", False))
+            ):
                 rev_addrs = await self._reverse_geocode_candidate(lat, lon)
                 if rev_addrs:
                     first = rev_addrs[0]
@@ -1738,14 +1745,26 @@ class StagingService:
                 candidate.is_user_overridden = False
 
         # Reactive no_address reset (REQ-EXM-026)
-        if "street_address" in update_fields and update_fields["street_address"] and str(update_fields["street_address"]).strip():
+        if (
+            "street_address" in update_fields
+            and update_fields["street_address"]
+            and str(update_fields["street_address"]).strip()
+        ):
             candidate.no_address = False
             update_fields["no_address"] = False
 
         # Reactive no_websites reset (REQ-EXM-027, FR-010)
         if (
-            ("official_url" in update_fields and update_fields["official_url"] and str(update_fields["official_url"]).strip())
-            or ("wiki_url" in update_fields and update_fields["wiki_url"] and str(update_fields["wiki_url"]).strip())
+            (
+                "official_url" in update_fields
+                and update_fields["official_url"]
+                and str(update_fields["official_url"]).strip()
+            )
+            or (
+                "wiki_url" in update_fields
+                and update_fields["wiki_url"]
+                and str(update_fields["wiki_url"]).strip()
+            )
             or ("related_websites" in update_fields and update_fields["related_websites"])
         ):
             candidate.no_websites = False
@@ -1869,6 +1888,7 @@ class StagingService:
             raise RuntimeError("POIRepository is required to commit staged jobs")
 
         candidates = list(await self._candidate_repo.list_by_job(user_id, job_id))
+        job = await self._ingest_repo.get_job_by_id(job_id, user_id) if self._ingest_repo else None
         created_ids: list[UUID] = []
         merged_ids: list[UUID] = []
         created_batch_pois: dict[str, POI] = {}
@@ -1953,6 +1973,36 @@ class StagingService:
                 IngestDisposition.EXISTING,
             ):
                 continue
+
+            # Core Invariant Enforcement (REQ-INV-001, REQ-INV-002, REQ-INV-003):
+            # No POI without location, no POI without photo
+            has_location = (cand.latitude is not None and cand.longitude is not None) or getattr(
+                cand, "geom", None
+            ) is not None
+            if not has_location:
+                raise ValueError(
+                    f"Cannot commit candidate '{cand.poi_name}' (row {cand.row_index}) without geographic coordinates."
+                )
+
+            has_photo = bool(
+                (cand.hero_image_url and cand.hero_image_url.strip())
+                or cand.photo_directory
+                or getattr(cand, "photo_directories", None)
+                or (
+                    getattr(cand, "image_urls", None)
+                    and any(u.strip() for u in cand.image_urls if u)
+                )
+            )
+            if not has_photo:
+                if (
+                    effective_disp == IngestDisposition.UPDATE_EXISTING
+                    and cand.matched_existing_poi_id
+                ):
+                    pass
+                else:
+                    raise ValueError(
+                        f"Cannot commit candidate '{cand.poi_name}' (row {cand.row_index}) without a photo URL."
+                    )
 
             lat = float(cand.latitude) if cand.latitude is not None else 0.0
             lon = float(cand.longitude) if cand.longitude is not None else 0.0
@@ -2073,7 +2123,11 @@ class StagingService:
                 description=cand.description,
                 reason_to_visit=cand.reason_to_visit,
                 address=cand.street_address,
+                street_address=cand.street_address,
                 city=cand.city,
+                state_province=cand.state_province,
+                postal_code=cand.postal_code,
+                country=cand.country,
                 country_code=(
                     cand.country_code
                     if cand.country_code
@@ -2103,15 +2157,21 @@ class StagingService:
                         street=cand.street_address,
                         city=cand.city,
                         state_province=cand.state_province,
+                        admin_level_1=cand.admin_level_1,
+                        admin_level_2=cand.admin_level_2,
+                        locality=cand.locality,
                         country=cand.country or "Unknown",
                         postal_code=cand.postal_code,
+                        skip_address=cand.no_address,
                     )
                 ]
-                if cand.country
+                if (cand.street_address or cand.country or cand.city)
                 else [],
                 directory_paths=[cand.photo_directory],
                 official_url=cand.official_url,
                 wiki_url=cand.wiki_url,
+                hero_image_url=cand.hero_image_url
+                or "https://images.unsplash.com/photo-1488646953014-85cb44e25828",
                 image_urls=[cand.hero_image_url] if cand.hero_image_url else [],
                 related_websites=cand.related_websites or [],
                 recommended_duration_hours=Decimal(str(cand.recommended_duration_hours))
@@ -2124,7 +2184,8 @@ class StagingService:
                 if cand.dates_visited
                 else VisitState.NOT_VISITED,
                 already_visited=bool(cand.dates_visited),
-                source_type=SourceType.MANUAL,
+                source_type=SourceType.CSV,
+                source_value=getattr(job, "filename", None) if job else None,
                 enrichment_status=EnrichmentStatus.SUCCESS,
                 no_address=cand.no_address,
                 no_websites=cand.no_websites,

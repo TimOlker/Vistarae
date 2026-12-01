@@ -33,8 +33,9 @@ describe("CSVUploadModal", () => {
     (apiFetch as any).mockImplementation(async (url: string) => {
       if (url === "/api/lists") {
         return [
-          { id: "list-1", title: "London Trip" },
           { id: "list-2", title: "Summer 2025" },
+          { id: "list-1", title: "London Trip" },
+          { id: "list-3", title: "Alps Expedition" },
         ];
       }
       if (url === "/api/ingest/active-session") {
@@ -58,9 +59,10 @@ describe("CSVUploadModal", () => {
 
     await waitFor(() => {
       const options = document.querySelectorAll("#existing-lists-datalist option");
-      expect(options.length).toBe(2);
-      expect((options[0] as HTMLOptionElement).value).toBe("London Trip");
-      expect((options[1] as HTMLOptionElement).value).toBe("Summer 2025");
+      expect(options.length).toBe(3);
+      expect((options[0] as HTMLOptionElement).value).toBe("Alps Expedition");
+      expect((options[1] as HTMLOptionElement).value).toBe("London Trip");
+      expect((options[2] as HTMLOptionElement).value).toBe("Summer 2025");
     });
   });
 

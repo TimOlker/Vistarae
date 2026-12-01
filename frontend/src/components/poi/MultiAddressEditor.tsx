@@ -15,8 +15,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import React from "react";
-import { Plus, Trash2, MapPin } from "lucide-react";
-import type { components } from "../../types/poi-edit-api";
+import { Plus, Trash2, MapPin, RefreshCw } from "lucide-react";
+import type { components } from "../../types/api";
 
 export type AddressRecord = components["schemas"]["AddressRecord"];
 
@@ -24,20 +24,28 @@ export interface MultiAddressEditorProps {
   addresses: AddressRecord[];
   onChange: (addresses: AddressRecord[]) => void;
   disabled?: boolean;
+  onRecalculateAddress?: (index: number) => void;
+  isRecalculating?: boolean;
 }
 
 export const MultiAddressEditor: React.FC<MultiAddressEditorProps> = ({
   addresses,
   onChange,
   disabled = false,
+  onRecalculateAddress,
+  isRecalculating = false,
 }) => {
   const handleAddAddress = () => {
     const newAddress: AddressRecord = {
       street: "",
+      postal_code: "",
+      locality: "",
       city: "",
+      admin_level_2: "",
+      admin_level_1: "",
       state_province: "",
       country: "",
-      postal_code: "",
+      skip_address: false,
     };
     onChange([...addresses, newAddress]);
   };
@@ -50,11 +58,21 @@ export const MultiAddressEditor: React.FC<MultiAddressEditorProps> = ({
   const handleFieldChange = (
     index: number,
     field: keyof AddressRecord,
-    value: string,
+    value: any,
   ) => {
     const updated = addresses.map((addr, i) => {
       if (i === index) {
-        return { ...addr, [field]: value };
+        const next: AddressRecord = { ...addr, [field]: value };
+        if (field === "locality") {
+          next.city = value;
+        } else if (field === "city") {
+          next.locality = value;
+        } else if (field === "admin_level_1") {
+          next.state_province = value;
+        } else if (field === "state_province") {
+          next.admin_level_1 = value;
+        }
+        return next;
       }
       return addr;
     });
@@ -94,6 +112,7 @@ export const MultiAddressEditor: React.FC<MultiAddressEditorProps> = ({
           <button
             type="button"
             onClick={handleAddAddress}
+            data-testid="add-address-button"
             style={{
               display: "inline-flex",
               alignItems: "center",
@@ -132,11 +151,13 @@ export const MultiAddressEditor: React.FC<MultiAddressEditorProps> = ({
         addresses.map((addr, index) => (
           <div
             key={index}
+            data-testid={`address-card-${index}`}
             style={{
               padding: "12px",
               borderRadius: "var(--radius-md, 8px)",
               border: "1px solid var(--border-color, #e2e8f0)",
-              background: "var(--bg-card, #ffffff)",
+              background: addr.skip_address ? "var(--bg-muted, #f8fafc)" : "var(--bg-card, #ffffff)",
+              opacity: addr.skip_address ? 0.75 : 1,
               display: "flex",
               flexDirection: "column",
               gap: "10px",
@@ -152,31 +173,90 @@ export const MultiAddressEditor: React.FC<MultiAddressEditorProps> = ({
                 paddingBottom: "6px",
               }}
             >
-              <span
-                style={{
-                  fontSize: "11px",
-                  fontWeight: 700,
-                  color: "var(--text-secondary, #475569)",
-                }}
-              >
-                Address #{index + 1}
-              </span>
-              {!disabled && (
-                <button
-                  type="button"
-                  onClick={() => handleRemoveAddress(index)}
-                  title="Remove address"
+              <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                <span
                   style={{
-                    background: "transparent",
-                    border: "none",
-                    cursor: "pointer",
-                    padding: "2px",
-                    color: "var(--danger, #ef4444)",
+                    fontSize: "11px",
+                    fontWeight: 700,
+                    color: "var(--text-secondary, #475569)",
                   }}
                 >
-                  <Trash2 size={14} />
-                </button>
-              )}
+                  Address #{index + 1}
+                </span>
+
+                {index === 0 && onRecalculateAddress && (
+                  <button
+                    type="button"
+                    data-testid="recalculate-address-btn"
+                    disabled={disabled || isRecalculating}
+                    onClick={() => onRecalculateAddress(index)}
+                    title="Recalculate address from current coordinates"
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "4px",
+                      padding: "2px 8px",
+                      fontSize: "11px",
+                      fontWeight: 600,
+                      borderRadius: "var(--radius-sm, 6px)",
+                      background: "var(--accent-light, #eff6ff)",
+                      color: "var(--accent, #2563eb)",
+                      border: "1px solid #bfdbfe",
+                      cursor: disabled || isRecalculating ? "not-allowed" : "pointer",
+                      opacity: disabled || isRecalculating ? 0.6 : 1,
+                    }}
+                  >
+                    <RefreshCw
+                      size={11}
+                      className={isRecalculating ? "animate-spin" : ""}
+                    />
+                    {isRecalculating ? "Recalculating..." : "Recalculate Address"}
+                  </button>
+                )}
+              </div>
+
+              <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                {/* Skip Address Checkbox (REQ-GEO-003, REQ-GEO-005) */}
+                <label
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "4px",
+                    fontSize: "11px",
+                    color: "var(--text-muted, #64748b)",
+                    cursor: disabled ? "not-allowed" : "pointer",
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    data-testid={`skip-address-checkbox-${index}`}
+                    disabled={disabled}
+                    checked={Boolean(addr.skip_address)}
+                    onChange={(e) =>
+                      handleFieldChange(index, "skip_address", e.target.checked)
+                    }
+                  />
+                  Skip Address / Not Available
+                </label>
+
+                {!disabled && (
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveAddress(index)}
+                    data-testid={`remove-address-button-${index}`}
+                    title="Remove address"
+                    style={{
+                      background: "transparent",
+                      border: "none",
+                      cursor: "pointer",
+                      padding: "2px",
+                      color: "var(--danger, #ef4444)",
+                    }}
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                )}
+              </div>
             </div>
 
             {/* Street input */}
@@ -194,9 +274,10 @@ export const MultiAddressEditor: React.FC<MultiAddressEditorProps> = ({
               </label>
               <input
                 type="text"
-                disabled={disabled}
+                disabled={disabled || Boolean(addr.skip_address)}
                 placeholder="e.g. 9035 Village Dr"
                 maxLength={255}
+                data-testid={`street-input-${index}`}
                 value={addr.street || ""}
                 onChange={(e) =>
                   handleFieldChange(index, "street", e.target.value)
@@ -213,7 +294,7 @@ export const MultiAddressEditor: React.FC<MultiAddressEditorProps> = ({
               />
             </div>
 
-            {/* City & State Row */}
+            {/* Postal Code & Locality (Town/City) Row */}
             <div
               style={{
                 display: "grid",
@@ -221,118 +302,6 @@ export const MultiAddressEditor: React.FC<MultiAddressEditorProps> = ({
                 gap: "8px",
               }}
             >
-              <div>
-                <label
-                  style={{
-                    fontSize: "11px",
-                    fontWeight: 600,
-                    display: "block",
-                    marginBottom: "4px",
-                    color: "var(--text-secondary, #475569)",
-                  }}
-                >
-                  City
-                </label>
-                <input
-                  type="text"
-                  disabled={disabled}
-                  placeholder="e.g. Yosemite Valley"
-                  maxLength={100}
-                  value={addr.city || ""}
-                  onChange={(e) =>
-                    handleFieldChange(index, "city", e.target.value)
-                  }
-                  style={{
-                    width: "100%",
-                    padding: "6px 10px",
-                    borderRadius: "var(--radius-sm, 6px)",
-                    border: "1px solid var(--border-color, #e2e8f0)",
-                    background: "var(--bg-surface, #ffffff)",
-                    color: "var(--text-primary, #0f172a)",
-                    fontSize: "12px",
-                  }}
-                />
-              </div>
-
-              <div>
-                <label
-                  style={{
-                    fontSize: "11px",
-                    fontWeight: 600,
-                    display: "block",
-                    marginBottom: "4px",
-                    color: "var(--text-secondary, #475569)",
-                  }}
-                >
-                  State / Province
-                </label>
-                <input
-                  type="text"
-                  disabled={disabled}
-                  placeholder="e.g. CA or California"
-                  maxLength={100}
-                  value={addr.state_province || ""}
-                  onChange={(e) =>
-                    handleFieldChange(index, "state_province", e.target.value)
-                  }
-                  style={{
-                    width: "100%",
-                    padding: "6px 10px",
-                    borderRadius: "var(--radius-sm, 6px)",
-                    border: "1px solid var(--border-color, #e2e8f0)",
-                    background: "var(--bg-surface, #ffffff)",
-                    color: "var(--text-primary, #0f172a)",
-                    fontSize: "12px",
-                  }}
-                />
-              </div>
-            </div>
-
-            {/* Country & Postal Code Row */}
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "1fr 1fr",
-                gap: "8px",
-              }}
-            >
-              <div>
-                <label
-                  style={{
-                    fontSize: "11px",
-                    fontWeight: 600,
-                    display: "block",
-                    marginBottom: "4px",
-                    color: "var(--text-secondary, #475569)",
-                  }}
-                >
-                  Country{" "}
-                  <span style={{ color: "var(--danger, #ef4444)" }}>*</span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  disabled={disabled}
-                  placeholder="e.g. United States or US"
-                  maxLength={100}
-                  value={addr.country || ""}
-                  onChange={(e) =>
-                    handleFieldChange(index, "country", e.target.value)
-                  }
-                  style={{
-                    width: "100%",
-                    padding: "6px 10px",
-                    borderRadius: "var(--radius-sm, 6px)",
-                    border: !addr.country?.trim()
-                      ? "1px solid var(--warning, #f59e0b)"
-                      : "1px solid var(--border-color, #e2e8f0)",
-                    background: "var(--bg-surface, #ffffff)",
-                    color: "var(--text-primary, #0f172a)",
-                    fontSize: "12px",
-                  }}
-                />
-              </div>
-
               <div>
                 <label
                   style={{
@@ -347,9 +316,10 @@ export const MultiAddressEditor: React.FC<MultiAddressEditorProps> = ({
                 </label>
                 <input
                   type="text"
-                  disabled={disabled}
+                  disabled={disabled || Boolean(addr.skip_address)}
                   placeholder="e.g. 95389"
                   maxLength={32}
+                  data-testid={`postal-code-input-${index}`}
                   value={addr.postal_code || ""}
                   onChange={(e) =>
                     handleFieldChange(index, "postal_code", e.target.value)
@@ -365,6 +335,155 @@ export const MultiAddressEditor: React.FC<MultiAddressEditorProps> = ({
                   }}
                 />
               </div>
+
+              <div>
+                <label
+                  style={{
+                    fontSize: "11px",
+                    fontWeight: 600,
+                    display: "block",
+                    marginBottom: "4px",
+                    color: "var(--text-secondary, #475569)",
+                  }}
+                >
+                  Locality (Town/City)
+                </label>
+                <input
+                  type="text"
+                  disabled={disabled || Boolean(addr.skip_address)}
+                  placeholder="e.g. Yosemite Valley"
+                  maxLength={100}
+                  data-testid={`locality-input-${index}`}
+                  value={addr.locality || addr.city || ""}
+                  onChange={(e) =>
+                    handleFieldChange(index, "locality", e.target.value)
+                  }
+                  style={{
+                    width: "100%",
+                    padding: "6px 10px",
+                    borderRadius: "var(--radius-sm, 6px)",
+                    border: "1px solid var(--border-color, #e2e8f0)",
+                    background: "var(--bg-surface, #ffffff)",
+                    color: "var(--text-primary, #0f172a)",
+                    fontSize: "12px",
+                  }}
+                />
+              </div>
+            </div>
+
+            {/* Admin Level 2 (County/District) & Admin Level 1 (State/Province) Row */}
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "1fr 1fr",
+                gap: "8px",
+              }}
+            >
+              <div>
+                <label
+                  style={{
+                    fontSize: "11px",
+                    fontWeight: 600,
+                    display: "block",
+                    marginBottom: "4px",
+                    color: "var(--text-secondary, #475569)",
+                  }}
+                >
+                  Admin Level 2 (County/District)
+                </label>
+                <input
+                  type="text"
+                  disabled={disabled || Boolean(addr.skip_address)}
+                  placeholder="e.g. Mariposa County"
+                  maxLength={100}
+                  data-testid={`admin-level-2-input-${index}`}
+                  value={addr.admin_level_2 || ""}
+                  onChange={(e) =>
+                    handleFieldChange(index, "admin_level_2", e.target.value)
+                  }
+                  style={{
+                    width: "100%",
+                    padding: "6px 10px",
+                    borderRadius: "var(--radius-sm, 6px)",
+                    border: "1px solid var(--border-color, #e2e8f0)",
+                    background: "var(--bg-surface, #ffffff)",
+                    color: "var(--text-primary, #0f172a)",
+                    fontSize: "12px",
+                  }}
+                />
+              </div>
+
+              <div>
+                <label
+                  style={{
+                    fontSize: "11px",
+                    fontWeight: 600,
+                    display: "block",
+                    marginBottom: "4px",
+                    color: "var(--text-secondary, #475569)",
+                  }}
+                >
+                  Admin Level 1 (State/Province)
+                </label>
+                <input
+                  type="text"
+                  disabled={disabled || Boolean(addr.skip_address)}
+                  placeholder="e.g. CA or California"
+                  maxLength={100}
+                  data-testid={`admin-level-1-input-${index}`}
+                  value={addr.admin_level_1 || addr.state_province || ""}
+                  onChange={(e) =>
+                    handleFieldChange(index, "admin_level_1", e.target.value)
+                  }
+                  style={{
+                    width: "100%",
+                    padding: "6px 10px",
+                    borderRadius: "var(--radius-sm, 6px)",
+                    border: "1px solid var(--border-color, #e2e8f0)",
+                    background: "var(--bg-surface, #ffffff)",
+                    color: "var(--text-primary, #0f172a)",
+                    fontSize: "12px",
+                  }}
+                />
+              </div>
+            </div>
+
+            {/* Country Row */}
+            <div>
+              <label
+                style={{
+                  fontSize: "11px",
+                  fontWeight: 600,
+                  display: "block",
+                  marginBottom: "4px",
+                  color: "var(--text-secondary, #475569)",
+                }}
+              >
+                Country <span style={{ color: "var(--danger, #ef4444)" }}>*</span>
+              </label>
+              <input
+                type="text"
+                required
+                disabled={disabled || Boolean(addr.skip_address)}
+                placeholder="e.g. United States or US"
+                maxLength={100}
+                data-testid={`country-input-${index}`}
+                value={addr.country || ""}
+                onChange={(e) =>
+                  handleFieldChange(index, "country", e.target.value)
+                }
+                style={{
+                  width: "100%",
+                  padding: "6px 10px",
+                  borderRadius: "var(--radius-sm, 6px)",
+                  border: !addr.country?.trim() && !addr.skip_address
+                    ? "1px solid var(--warning, #f59e0b)"
+                    : "1px solid var(--border-color, #e2e8f0)",
+                  background: "var(--bg-surface, #ffffff)",
+                  color: "var(--text-primary, #0f172a)",
+                  fontSize: "12px",
+                }}
+              />
             </div>
           </div>
         ))

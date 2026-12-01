@@ -362,4 +362,47 @@ def test_unesco_adapter_augment() -> None:
     assert "Geographically, Barāqish" in data.get("description", "")
 
 
+def test_url_extractor_wikipedia_adapter() -> None:
+    """Verifies that UrlCoordinateExtractor delegates Wikipedia URLs to WikipediaAdapter."""
+    import asyncio
+    from unittest.mock import AsyncMock, MagicMock, patch
+
+    from services.poi.services.geocode_service import ReverseGeocodeService
+
+    mock_reverse = MagicMock(spec=ReverseGeocodeService)
+    mock_reverse.reverse_geocode = AsyncMock(
+        return_value=MagicMock(
+            place_name="Colosseum",
+            street="Piazza del Colosseo",
+            city="Rome",
+            state_province="Lazio",
+            country="Italy",
+            postal_code="00184",
+            country_code="it",
+        )
+    )
+
+    extractor = UrlCoordinateExtractor(reverse_geocode_service=mock_reverse)
+
+    with patch("services.poi.scraping.secondary_sources.WikipediaAdapter.augment", new_callable=AsyncMock) as mock_aug:
+        mock_aug.return_value = {
+            "name": "Colosseum",
+            "latitude": 41.8902,
+            "longitude": 12.4922,
+            "wikipedia_url": "https://en.wikipedia.org/wiki/Colosseum",
+        }
+
+        res = asyncio.run(
+            extractor.extract_coordinates_from_url("https://en.wikipedia.org/wiki/Colosseum")
+        )
+
+        assert res.latitude is not None and pytest.approx(res.latitude, abs=0.0001) == 41.8902
+        assert res.longitude is not None and pytest.approx(res.longitude, abs=0.0001) == 12.4922
+        assert res.place_name == "Colosseum"
+        assert res.extraction_source == "wikipedia_adapter"
+        assert res.city == "Rome"
+        assert res.country == "Italy"
+
+
+
 

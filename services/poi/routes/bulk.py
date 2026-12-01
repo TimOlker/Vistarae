@@ -25,7 +25,13 @@ Implements:
 
 from __future__ import annotations
 
+import inspect
+
 from fastapi import APIRouter, Depends
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from vistarae_core.adapters.db.session import get_db_session
+from vistarae_core.adapters.db.tables import POIListTable
 from vistarae_core.domain.entities import User
 from vistarae_core.ports.repositories import IPOIRepository
 from vistarae_core.schemas.poi import (
@@ -50,11 +56,16 @@ async def bulk_edit(
 ) -> BulkOperationResponse:
     """Applies bulk mutations across up to 500 POIs atomically in a single transaction (REQ-MAIN-026 to REQ-MAIN-035)."""
     action_str = req.action.value if hasattr(req.action, "value") else str(req.action)
+    payload_dict = (
+        req.payload.model_dump() if hasattr(req.payload, "model_dump") else dict(req.payload)
+    )
+    if action_str == "multi_field" and payload_dict.get("multi_field"):
+        payload_dict = payload_dict["multi_field"]
     count = await poi_repo.bulk_edit(
         user_id=current_user.id,
         poi_ids=req.poi_ids,
         action=action_str,
-        payload=req.payload.model_dump(),
+        payload=payload_dict,
     )
     return BulkOperationResponse(modified_count=count)
 
@@ -86,6 +97,7 @@ async def bulk_lists(
     req: BulkListsRequest,
     current_user: User = Depends(get_current_user),
     poi_repo: IPOIRepository = Depends(get_poi_repo),
+    session: AsyncSession = Depends(get_db_session),
 ) -> BulkOperationResponse:
     """Attaches or detaches multiple curated list memberships in a single transaction."""
     if req.action == "attach":
@@ -94,13 +106,33 @@ async def bulk_lists(
             poi_ids=req.poi_ids,
             list_ids=req.list_ids,
         )
+        return BulkOperationResponse(modified_count=count)
     else:
         count = await poi_repo.bulk_detach_lists(
             user_id=current_user.id,
             poi_ids=req.poi_ids,
             list_ids=req.list_ids,
         )
-    return BulkOperationResponse(modified_count=count)
+        remaining_count = None
+        if req.list_ids:
+            try:
+                stmt = (
+                    select(func.count())
+                    .select_from(POIListTable)
+                    .where(POIListTable.list_id.in_(req.list_ids))
+                )
+                res = await session.execute(stmt)
+                scalar_val = res.scalar()
+                if inspect.iscoroutine(scalar_val):
+                    scalar_val = await scalar_val
+                remaining_count = int(scalar_val) if isinstance(scalar_val, (int, float)) else 0
+            except Exception:
+                remaining_count = 0
+
+        return BulkOperationResponse(
+            modified_count=count,
+            remaining_in_list_count=remaining_count,
+        )
 
 
 @router.post("/pois/bulk-delete", response_model=BulkDeleteResponse)

@@ -501,5 +501,85 @@ describe("MapView Component", () => {
 
     expect(screen.queryByTestId("poi-hover-tooltip")).not.toBeInTheDocument();
   });
+
+  it("does not zoom in upon single-click of a POI on the map", () => {
+    const onPOIClick = vi.fn();
+    render(
+      <MapView
+        pois={samplePOIs}
+        totalPoiCount={1}
+        onPOIClick={onPOIClick}
+      />,
+    );
+
+    act(() => {
+      mockMapEvents["load"]?.forEach((cb) => cb());
+    });
+
+    mockMapInstance.getLayer.mockImplementation((id: string) =>
+      id === "unclustered-point" ? {} : undefined,
+    );
+    mockMapInstance.queryRenderedFeatures.mockReturnValue([
+      {
+        properties: { id: "poi-1", name: "Tiananmen Square" },
+        geometry: { type: "Point", coordinates: [116.397458, 39.909187] },
+      },
+    ]);
+
+    // Single click unclustered POI pin
+    act(() => {
+      mockMapEvents["click"]?.forEach((cb) =>
+        cb({ point: { x: 50, y: 50 }, lngLat: { lng: 116.397458, lat: 39.909187 } }),
+      );
+    });
+
+    // POI popup should open and onPOIClick should be called
+    expect(onPOIClick).toHaveBeenCalledWith(samplePOIs[0]);
+    expect(screen.getByTestId("poi-popup-card")).toBeInTheDocument();
+    // But flyTo / zoom should NOT have been called
+    expect(mockMapInstance.flyTo).not.toHaveBeenCalled();
+  });
+
+  it("zooms in upon double-click of a POI on the map", () => {
+    const onPOIClick = vi.fn();
+    render(
+      <MapView
+        pois={samplePOIs}
+        totalPoiCount={1}
+        onPOIClick={onPOIClick}
+      />,
+    );
+
+    act(() => {
+      mockMapEvents["load"]?.forEach((cb) => cb());
+    });
+
+    mockMapInstance.getLayer.mockImplementation((id: string) =>
+      id === "unclustered-point" ? {} : undefined,
+    );
+    mockMapInstance.queryRenderedFeatures.mockReturnValue([
+      {
+        properties: { id: "poi-1", name: "Tiananmen Square" },
+        geometry: { type: "Point", coordinates: [116.397458, 39.909187] },
+      },
+    ]);
+
+    // Double-click unclustered POI pin
+    act(() => {
+      mockMapEvents["dblclick"]?.forEach((cb) =>
+        cb({ point: { x: 50, y: 50 }, lngLat: { lng: 116.397458, lat: 39.909187 }, preventDefault: vi.fn() }),
+      );
+    });
+
+    // Double click must zoom in via flyTo
+    expect(mockMapInstance.flyTo).toHaveBeenCalledWith(
+      expect.objectContaining({
+        center: [116.397458, 39.909187],
+        zoom: expect.any(Number),
+        essential: true,
+      }),
+    );
+    expect(screen.getByTestId("poi-popup-card")).toBeInTheDocument();
+  });
 });
 

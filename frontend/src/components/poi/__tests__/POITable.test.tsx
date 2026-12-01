@@ -15,7 +15,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, it, expect, vi } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { POITable } from "../POITable";
 import type { POIMapFeature } from "../../../types/map";
 
@@ -389,6 +389,148 @@ describe("POITable Export & Selective Ingest (T-010 / REQ-EXP-003, REQ-EXP-004)"
 
     expect(screen.getByText("Date Added")).toBeInTheDocument();
     expect(screen.getByTestId("poi-created-at-cell-poi-1")).toBeInTheDocument();
+  });
+
+  it("renders visual defect badge next to POI name when key fields are missing (T038 / REQ-AUD-002, REQ-AUD-003)", () => {
+    const incompletePois: POIMapFeature[] = [
+      {
+        id: "poi-incomplete",
+        name: "Incomplete POI",
+        canonical_lat: 44.1,
+        canonical_lng: -71.5,
+        render_lat: 44.1,
+        render_lng: -71.5,
+        hero_image_url: "https://example.com/pic.jpg",
+        visit_state: "not_visited",
+        rating: 4,
+        city: "",
+        state: "",
+        country: "United States",
+        street_address: "",
+        addresses: [],
+        no_address: false,
+        no_websites: false,
+        tags: [],
+      },
+    ];
+
+    render(
+      <POITable
+        pois={incompletePois}
+        isViewportFilterActive={false}
+        onToggleViewportFilter={vi.fn()}
+        onSelectPOI={vi.fn()}
+      />
+    );
+
+    const badge = screen.getByTestId("poi-defect-badge-poi-incomplete");
+    expect(badge).toBeInTheDocument();
+    expect(badge.textContent).toContain("Missing: Address, Websites");
+  });
+
+  it("single click triggers onSelectPOI after 250ms, double click triggers onEditPOI (T034, T035 / REQ-UI-002, REQ-UI-003)", async () => {
+    const onSelectMock = vi.fn();
+    const onEditMock = vi.fn();
+
+    render(
+      <POITable
+        pois={samplePois}
+        isViewportFilterActive={false}
+        onToggleViewportFilter={vi.fn()}
+        onSelectPOI={onSelectMock}
+        onEditPOI={onEditMock}
+      />
+    );
+
+    const row = screen.getByTestId("poi-row-poi-1");
+
+    // Single click: waits for 250ms disambiguation
+    fireEvent.click(row);
+    await waitFor(() => {
+      expect(onSelectMock).toHaveBeenCalledWith(samplePois[0]);
+    });
+    expect(onEditMock).not.toHaveBeenCalled();
+
+    // Double click
+    fireEvent.doubleClick(row);
+    expect(onEditMock).toHaveBeenCalledWith(samplePois[0]);
+  });
+
+  it("renders address columns street_address, postal_code, admin_levels (T032 / REQ-GEO-001, REQ-GEO-002)", () => {
+    const addressPoi: POIMapFeature = {
+      ...samplePois[0],
+      street_address: "742 Evergreen Terrace",
+      city: "Springfield",
+      state_province: "Oregon",
+      admin_level_1: "Oregon",
+      admin_level_2: "Lane County",
+      country: "United States",
+      postal_code: "97477",
+    } as any;
+
+    const tableConfig: any = {
+      visible_columns: [
+        "name",
+        "street_address",
+        "city",
+        "state_province",
+        "admin_level_1",
+        "admin_level_2",
+        "country",
+        "postal_code",
+      ],
+      column_order: [
+        "name",
+        "street_address",
+        "city",
+        "state_province",
+        "admin_level_1",
+        "admin_level_2",
+        "country",
+        "postal_code",
+      ],
+      sort: { column: "name", direction: "asc" },
+    };
+
+    render(
+      <POITable
+        pois={[addressPoi]}
+        tableConfig={tableConfig}
+        isViewportFilterActive={false}
+        onToggleViewportFilter={vi.fn()}
+        onSelectPOI={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText("Street Address")).toBeInTheDocument();
+    expect(screen.getByText("Admin Level 1")).toBeInTheDocument();
+    expect(screen.getByText("Admin Level 2")).toBeInTheDocument();
+    expect(screen.getByText("Postal Code")).toBeInTheDocument();
+    expect(screen.getByTestId(`poi-street-address-cell-${addressPoi.id}`).textContent).toBe("742 Evergreen Terrace");
+    expect(screen.getByTestId(`poi-admin-level-2-cell-${addressPoi.id}`).textContent).toBe("Lane County");
+    expect(screen.getByTestId(`poi-postal-code-cell-${addressPoi.id}`).textContent).toBe("97477");
+  });
+
+  it("checkbox click stops propagation and does not trigger onSelectPOI (T035)", () => {
+    const onSelectMock = vi.fn();
+    const onToggleMock = vi.fn();
+
+    render(
+      <POITable
+        pois={samplePois}
+        multiSelectMode={true}
+        onToggleSelectPoi={onToggleMock}
+        isViewportFilterActive={false}
+        onToggleViewportFilter={vi.fn()}
+        onSelectPOI={onSelectMock}
+      />
+    );
+
+    const checkbox = screen.getByTestId("poi-checkbox-poi-1");
+    fireEvent.click(checkbox);
+
+    expect(onToggleMock).toHaveBeenCalledWith("poi-1");
+    expect(onSelectMock).not.toHaveBeenCalled();
   });
 });
 

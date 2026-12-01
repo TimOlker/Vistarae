@@ -27,11 +27,13 @@ import type {
   POIMapFeature,
   LayerConfig,
 } from "../../types/map";
+import { SESSION_KEY_EXPLORER_GROUPING } from "../../types/map";
 import type { LayoutMode } from "../../types/layout";
 import {
   createSuperclusterIndex,
   getClustersForViewport,
   filterPOIsByViewport,
+  poisToGeoJSONFeatures,
 } from "../../services/clustering";
 import {
   isInChinaBBox,
@@ -89,6 +91,9 @@ export interface MapViewProps {
     bbox: BoundingBox,
     signal: AbortSignal,
   ) => Promise<void>;
+  isGroupingEnabled?: boolean;
+  isGroupingLocked?: boolean;
+  onGroupingChange?: (enabled: boolean) => void;
 }
 
 export const MapView: React.FC<MapViewProps> = ({
@@ -109,6 +114,9 @@ export const MapView: React.FC<MapViewProps> = ({
   onPinDrop,
   onViewportChange,
   onFetchServerViewport,
+  isGroupingEnabled: controlledGroupingEnabled,
+  isGroupingLocked: controlledGroupingLocked,
+  onGroupingChange,
 }) => {
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -119,6 +127,82 @@ export const MapView: React.FC<MapViewProps> = ({
   const poisRef = useRef<POIMapFeature[]>(pois);
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const isMapSelectionRef = useRef<boolean>(false);
+
+  const [viewportPoiCount, setViewportPoiCount] = useState<number | null>(null);
+  const count = totalPoiCount !== undefined ? totalPoiCount : pois.length;
+  const currentDisplayedCount =
+    controlledGroupingLocked !== undefined
+      ? undefined
+      : (viewportPoiCount !== null ? viewportPoiCount : count);
+
+  const effectiveGroupingLocked =
+    controlledGroupingLocked !== undefined
+      ? controlledGroupingLocked
+      : currentDisplayedCount! > 200;
+
+  const [internalGroupingPref, setInternalGroupingPref] = useState<boolean>(
+    () => {
+      try {
+        const savedSession = sessionStorage.getItem(
+          SESSION_KEY_EXPLORER_GROUPING,
+        );
+        if (savedSession !== null) {
+          return savedSession === "true";
+        }
+        const savedLocal = localStorage.getItem(SESSION_KEY_EXPLORER_GROUPING);
+        if (savedLocal !== null) {
+          return savedLocal === "true";
+        }
+      } catch {
+        // Storage unavailable
+      }
+      return true;
+    },
+  );
+
+  const effectiveGrouping = effectiveGroupingLocked
+    ? true
+    : controlledGroupingEnabled !== undefined
+      ? controlledGroupingEnabled
+      : internalGroupingPref;
+
+  const effectiveGroupingRef = useRef<boolean>(effectiveGrouping);
+  effectiveGroupingRef.current = effectiveGrouping;
+
+  const updateGeoJSONSourceRef = useRef<
+    (map: maplibregl.Map, layer: MapLayerId) => void
+  >(() => {});
+
+  const ensurePOILayersRef = useRef<
+    (mapInstance: maplibregl.Map, currentLayer: MapLayerId) => void
+  >(() => {});
+
+  const handleToggleGrouping = useCallback(
+    (enabled: boolean) => {
+      if (effectiveGroupingLocked) return;
+      effectiveGroupingRef.current = enabled;
+      setInternalGroupingPref(enabled);
+      try {
+        sessionStorage.setItem(
+          SESSION_KEY_EXPLORER_GROUPING,
+          String(enabled),
+        );
+        localStorage.setItem(
+          SESSION_KEY_EXPLORER_GROUPING,
+          String(enabled),
+        );
+      } catch {
+        // Ignore storage errors
+      }
+      onGroupingChange?.(enabled);
+      const currentMap = mapRef.current;
+      if (currentMap) {
+        updateGeoJSONSourceRef.current(currentMap, sessionLayerRef.current);
+      }
+    },
+    [effectiveGroupingLocked, onGroupingChange],
+  );
 
   const [sessionLayer, setSessionLayer] = useState<MapLayerId>(controlledLayer);
   const sessionLayerRef = useRef<MapLayerId>(controlledLayer);
@@ -208,24 +292,50 @@ export const MapView: React.FC<MapViewProps> = ({
       const zoom = map.getZoom();
 
       const currentPois = poisRef.current;
-      const count = currentPois.length;
+      const isGroupingActive = effectiveGroupingRef.current;
 
-      // Client-side Supercluster (< 1,000 POIs)
-      if (count < 1000) {
+      if (typeof map.setLayoutProperty === "function") {
+        if (map.getLayer?.("clusters")) {
+          map.setLayoutProperty(
+            "clusters",
+            "visibility",
+            isGroupingActive ? "visible" : "none",
+          );
+        }
+        if (map.getLayer?.("cluster-count")) {
+          map.setLayoutProperty(
+            "cluster-count",
+            "visibility",
+            isGroupingActive ? "visible" : "none",
+          );
+        }
+      }
+
+      if (isGroupingActive) {
         const index = createSuperclusterIndex(currentPois, layer);
         superclusterIndexRef.current = index;
         const clusterGeoJSON = getClustersForViewport(index, bbox, zoom);
         source.setData(clusterGeoJSON);
+      } else {
+        superclusterIndexRef.current = null;
+        const features = poisToGeoJSONFeatures(currentPois, layer);
+        source.setData({
+          type: "FeatureCollection",
+          features,
+        });
+      }
 
-        // Notify parent of visible POIs in current viewport
-        if (onViewportChange) {
-          const visible = filterPOIsByViewport(currentPois, bbox);
-          onViewportChange(bbox, visible);
-        }
+      // Notify parent of visible POIs in current viewport
+      const visible = filterPOIsByViewport(currentPois, bbox);
+      setViewportPoiCount(visible.length);
+      if (onViewportChange) {
+        onViewportChange(bbox, visible);
       }
     },
     [getMapBBox, onViewportChange],
   );
+
+  updateGeoJSONSourceRef.current = updateGeoJSONSource;
 
   // Ensure POI source and cluster layers are present (e.g. after style reload)
   const ensurePOILayers = useCallback(
@@ -339,6 +449,8 @@ export const MapView: React.FC<MapViewProps> = ({
     [updateGeoJSONSource],
   );
 
+  ensurePOILayersRef.current = ensurePOILayers;
+
   // Handle layer switching without page reload or full map recreation
   const handleLayerSelect = useCallback(
     (newLayerId: MapLayerId) => {
@@ -447,15 +559,15 @@ export const MapView: React.FC<MapViewProps> = ({
     map.addControl(new maplibregl.NavigationControl(), "top-left");
 
     map.on("load", () => {
-      ensurePOILayers(map, sessionLayerRef.current);
+      ensurePOILayersRef.current(map, sessionLayerRef.current);
     });
 
     map.on("style.load", () => {
-      ensurePOILayers(map, sessionLayerRef.current);
+      ensurePOILayersRef.current(map, sessionLayerRef.current);
     });
 
     map.on("styledata", () => {
-      ensurePOILayers(map, sessionLayerRef.current);
+      ensurePOILayersRef.current(map, sessionLayerRef.current);
     });
 
     // Handle pin drop with reverse Newton numerical iteration
@@ -570,6 +682,7 @@ export const MapView: React.FC<MapViewProps> = ({
         });
 
         if (features.length > 0) {
+          isMapSelectionRef.current = true;
           const rawPoi = features[0].properties as POIMapFeature;
           // Look up full POI from poisRef to preserve complex objects
           const fullPoi =
@@ -606,6 +719,54 @@ export const MapView: React.FC<MapViewProps> = ({
       setColocatedPois(null);
       setColocatedCoords(null);
       setColocatedPixel(null);
+    });
+
+    // Double-click on unclustered POI zooms in directly to the location
+    map.on("dblclick", (e) => {
+      if (!map.isStyleLoaded()) return;
+
+      if (map.getLayer?.("unclustered-point")) {
+        const features = map.queryRenderedFeatures(e.point, {
+          layers: ["unclustered-point"],
+        });
+
+        if (features.length > 0) {
+          if (typeof e.preventDefault === "function") {
+            e.preventDefault();
+          }
+          isMapSelectionRef.current = true;
+          const rawPoi = features[0].properties as POIMapFeature;
+          const fullPoi =
+            poisRef.current.find((p) => p.id === rawPoi.id) || rawPoi;
+
+          const pointGeom = features[0].geometry as GeoJSON.Point;
+          const pinCoords: [number, number] = pointGeom?.coordinates
+            ? [pointGeom.coordinates[0], pointGeom.coordinates[1]]
+            : [
+                fullPoi.render_lng ?? fullPoi.canonical_lng,
+                fullPoi.render_lat ?? fullPoi.canonical_lat,
+              ];
+
+          map.flyTo({
+            center: pinCoords,
+            zoom: Math.max(map.getZoom() + 2, 14),
+            essential: true,
+          });
+
+          setActivePopupPoi(fullPoi);
+          setActivePopupCoords(pinCoords);
+          if (map.project) {
+            setPopupPixel(map.project(pinCoords));
+          }
+          setColocatedPois(null);
+          setColocatedCoords(null);
+          setColocatedPixel(null);
+
+          if (onPOIClick) {
+            onPOIClick(fullPoi);
+          }
+        }
+      }
     });
 
     // Handle map move to keep overlays anchored
@@ -700,10 +861,9 @@ export const MapView: React.FC<MapViewProps> = ({
         const currentMap = mapRef.current;
         if (!currentMap) return;
 
-        // If dataset < 1,000, update in-memory Supercluster
-        if (totalPoiCount < 1000) {
-          updateGeoJSONSource(currentMap, sessionLayer);
-        } else if (onFetchServerViewport) {
+        updateGeoJSONSourceRef.current(currentMap, sessionLayerRef.current);
+
+        if (totalPoiCount >= 1000 && onFetchServerViewport) {
           // If dataset >= 1,000, abort previous in-flight request and fetch from backend
           if (abortControllerRef.current) {
             abortControllerRef.current.abort();
@@ -764,18 +924,22 @@ export const MapView: React.FC<MapViewProps> = ({
     }
   }, [layoutMode]);
 
-  // Update GeoJSON when POIs or total count change
+  // Update GeoJSON when POIs, total count, session layer, or grouping change
   useEffect(() => {
     poisRef.current = pois;
     const map = mapRef.current;
     if (map) {
       updateGeoJSONSource(map, sessionLayer);
     }
-  }, [pois, totalPoiCount, sessionLayer, updateGeoJSONSource]);
+  }, [pois, totalPoiCount, sessionLayer, effectiveGrouping, updateGeoJSONSource]);
 
-  // Center on selected POI when selection changes
+  // Center on selected POI when selection changes (from table or external selection, not single-click on map)
   useEffect(() => {
     if (!selectedPoiId || !mapRef.current) return;
+    if (isMapSelectionRef.current) {
+      isMapSelectionRef.current = false;
+      return;
+    }
     const targetPOI = pois.find((p) => p.id === selectedPoiId);
     if (targetPOI) {
       mapRef.current.flyTo({
@@ -811,8 +975,51 @@ export const MapView: React.FC<MapViewProps> = ({
           top: "12px",
           right: "12px",
           zIndex: 10,
+          display: "flex",
+          alignItems: "center",
+          gap: "8px",
         }}
       >
+        <label
+          data-testid="grouping-control-label"
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: "6px",
+            padding: "8px 12px",
+            background: "var(--bg-surface, #ffffff)",
+            color: effectiveGroupingLocked
+              ? "var(--text-muted, #94a3b8)"
+              : "var(--text-primary, #0f172a)",
+            borderRadius: "var(--radius-md, 8px)",
+            boxShadow: "var(--shadow-md)",
+            fontWeight: 600,
+            fontSize: "13px",
+            border: "1px solid var(--border-color, #e2e8f0)",
+            cursor: effectiveGroupingLocked ? "not-allowed" : "pointer",
+            userSelect: "none",
+          }}
+          title={
+            effectiveGroupingLocked
+              ? "Grouping is required when more than 200 POIs are displayed"
+              : "Toggle POI grouping on the map"
+          }
+        >
+          <input
+            type="checkbox"
+            data-testid="grouping-checkbox"
+            aria-label="Grouping"
+            checked={effectiveGrouping}
+            disabled={effectiveGroupingLocked}
+            onChange={(e) => handleToggleGrouping(e.target.checked)}
+            style={{
+              cursor: effectiveGroupingLocked ? "not-allowed" : "pointer",
+              accentColor: "var(--accent, #2563eb)",
+            }}
+          />
+          <span>Grouping</span>
+        </label>
+
         <MapLayerSwitcher
           activeLayer={sessionLayer}
           defaultLayer={defaultLayer}
@@ -984,6 +1191,7 @@ export const MapView: React.FC<MapViewProps> = ({
                   key={p.id}
                   data-testid={`colocated-poi-item-${p.id}`}
                   onClick={() => {
+                    isMapSelectionRef.current = true;
                     setColocatedPois(null);
                     setColocatedCoords(null);
                     setColocatedPixel(null);

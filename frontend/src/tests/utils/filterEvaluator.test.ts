@@ -196,4 +196,136 @@ describe("Client-side Filter Evaluator (T-019 / REQ-MAIN-009, REQ-MAIN-010)", ()
       filterPOIsInMemory(testPOIs, { id: "g", conjunction: "AND", rules: [] }),
     ).toHaveLength(3);
   });
+
+  it("evaluates audit_status clauses correctly", () => {
+    const completePOI: POIMapFeature = {
+      id: "cp1",
+      name: "Complete POI",
+      canonical_lng: 139.7,
+      canonical_lat: 35.7,
+      hero_image_url: "https://example.com/photo.jpg",
+      street_address: "123 Main St",
+      official_url: "https://example.com",
+    };
+
+    const incompletePOI: POIMapFeature = {
+      id: "ip1",
+      name: "Incomplete POI",
+      canonical_lng: 139.7,
+      canonical_lat: 35.7,
+      hero_image_url: null,
+      street_address: null,
+      official_url: null,
+      no_address: false,
+      no_websites: false,
+    };
+
+    expect(
+      evaluateRuleClause(completePOI, {
+        id: "a1",
+        field: "audit_status",
+        operator: "equals",
+        value: "complete",
+      }),
+    ).toBe(true);
+
+    expect(
+      evaluateRuleClause(incompletePOI, {
+        id: "a2",
+        field: "audit_status",
+        operator: "equals",
+        value: "complete",
+      }),
+    ).toBe(false);
+
+    expect(
+      evaluateRuleClause(incompletePOI, {
+        id: "a3",
+        field: "audit_status",
+        operator: "equals",
+        value: "needs_action",
+      }),
+    ).toBe(true);
+
+    expect(
+      evaluateRuleClause(incompletePOI, {
+        id: "a4",
+        field: "audit_status",
+        operator: "equals",
+        value: "missing_address",
+      }),
+    ).toBe(true);
+
+    expect(
+      evaluateRuleClause(completePOI, {
+        id: "a5",
+        field: "audit_status",
+        operator: "!=",
+        value: "needs_action",
+      }),
+    ).toBe(true);
+  });
+
+  it("evaluates date_added clauses with presets and comparisons", () => {
+    const recentPOI: POIMapFeature = {
+      id: "dp1",
+      name: "Recent POI",
+      canonical_lng: 0,
+      canonical_lat: 0,
+      created_at: new Date().toISOString(),
+    };
+
+    const oldPOI: POIMapFeature = {
+      id: "dp2",
+      name: "Old POI",
+      canonical_lng: 0,
+      canonical_lat: 0,
+      created_at: "2020-01-01T00:00:00Z",
+    };
+
+    expect(
+      evaluateRuleClause(recentPOI, {
+        id: "d1",
+        field: "date_added",
+        operator: "preset",
+        value: "last_30_days",
+      }),
+    ).toBe(true);
+
+    expect(
+      evaluateRuleClause(oldPOI, {
+        id: "d2",
+        field: "date_added",
+        operator: "preset",
+        value: "last_30_days",
+      }),
+    ).toBe(false);
+
+    expect(
+      evaluateRuleClause(oldPOI, {
+        id: "d3",
+        field: "date_added",
+        operator: "preset",
+        value: "all_time",
+      }),
+    ).toBe(true);
+
+    expect(
+      evaluateRuleClause(recentPOI, {
+        id: "d4",
+        field: "date_added",
+        operator: "after",
+        value: "2025-01-01",
+      }),
+    ).toBe(true);
+
+    expect(
+      evaluateRuleClause(oldPOI, {
+        id: "d5",
+        field: "date_added",
+        operator: "before",
+        value: "2021-01-01",
+      }),
+    ).toBe(true);
+  });
 });

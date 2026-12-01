@@ -169,6 +169,12 @@ async def _resolve_mock_user(mock_id: str, session: AsyncSession) -> User:
         session.add(UserMetricsTable(user_id=user_uuid, updated_at=now))
         session.add(UserQuotasTable(user_id=user_uuid, window_start_at=now, updated_at=now))
         await session.flush()
+        try:
+            from services.poi.services.filter_rule_seeder import seed_default_filter_rules
+
+            await seed_default_filter_rules(user_uuid, session)
+        except Exception:
+            pass
         row = user_row
 
     if row.is_active is False:

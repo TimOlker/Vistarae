@@ -6936,9 +6936,15 @@
             "description": "Normalized state/province"
           },
           "country": {
-            "type": "string",
-            "maxLength": 100,
-            "minLength": 2,
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Country",
             "description": "Normalized English standard country name"
           },
@@ -7019,13 +7025,16 @@
             ],
             "title": "Raw Geocoding",
             "description": "Full raw geocoding response"
+          },
+          "skip_address": {
+            "type": "boolean",
+            "title": "Skip Address",
+            "description": "Flag indicating address was explicitly skipped or unavailable",
+            "default": false
           }
         },
         "additionalProperties": false,
         "type": "object",
-        "required": [
-          "country"
-        ],
         "title": "AddressRecord",
         "description": "Immutable structured address value object representing a geographic location."
       },
@@ -7379,7 +7388,8 @@
           "remove_tag",
           "add_to_list",
           "remove_from_list",
-          "update_address"
+          "update_address",
+          "multi_field"
         ],
         "title": "BulkEditAction",
         "description": "Enumeration of supported bulk POI mutation actions."
@@ -7450,6 +7460,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/BulkAddressUpdatePayload"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "multi_field": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BulkMultiFieldPayload"
               },
               {
                 "type": "null"
@@ -7661,6 +7681,12 @@
             "title": "Success Count",
             "description": "Count of candidates successfully enriched."
           },
+          "skipped_count": {
+            "type": "integer",
+            "title": "Skipped Count",
+            "description": "Count of candidates skipped from AI re-examination (e.g. already complete or pre-existing).",
+            "default": 0
+          },
           "issue_count": {
             "type": "integer",
             "title": "Issue Count",
@@ -7861,6 +7887,12 @@
             "title": "Succeeded Count",
             "description": "Count of candidates successfully enriched."
           },
+          "skipped_count": {
+            "type": "integer",
+            "title": "Skipped Count",
+            "description": "Count of candidates skipped from AI re-examination.",
+            "default": 0
+          },
           "temporary_error_count": {
             "type": "integer",
             "title": "Temporary Error Count",
@@ -7979,12 +8011,198 @@
         "title": "BulkListsRequest",
         "description": "Request payload for bulk list membership association or disassociation."
       },
+      "BulkMultiFieldPayload": {
+        "properties": {
+          "street_address": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Street Address",
+            "description": "Updated street address"
+          },
+          "city": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "City",
+            "description": "Updated city"
+          },
+          "state_province": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State Province",
+            "description": "Updated state or province"
+          },
+          "admin_level_1": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Admin Level 1",
+            "description": "Updated admin level 1"
+          },
+          "admin_level_2": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Admin Level 2",
+            "description": "Updated admin level 2"
+          },
+          "country": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Country",
+            "description": "Updated country"
+          },
+          "postal_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Postal Code",
+            "description": "Updated postal code"
+          },
+          "recommended_duration_hours": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+                  }
+                ],
+                "ge": 0.0,
+                "le": 24.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recommended Duration Hours",
+            "description": "Updated recommended duration in hours"
+          },
+          "recommended_visit_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 365.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recommended Visit Days",
+            "description": "Updated recommended visit days"
+          },
+          "visited_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visited Date",
+            "description": "Visited date to append (YYYY-MM-DD)"
+          },
+          "add_tag": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 50
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Add Tag",
+            "description": "Tag to add idempotently"
+          },
+          "delete_tag": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 50
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delete Tag",
+            "description": "Tag to remove safely"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "BulkMultiFieldPayload",
+        "description": "Parameters for multi-field bulk editing without re-geocoding."
+      },
       "BulkOperationResponse": {
         "properties": {
           "modified_count": {
             "type": "integer",
             "title": "Modified Count",
             "description": "Count of modified associations"
+          },
+          "remaining_in_list_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remaining In List Count",
+            "description": "Count of remaining POIs in list when action is remove_from_list"
           }
         },
         "additionalProperties": false,
@@ -11445,7 +11663,7 @@
         "properties": {
           "title": {
             "type": "string",
-            "maxLength": 200,
+            "maxLength": 100,
             "minLength": 1,
             "title": "Title",
             "description": "List title"
@@ -11453,7 +11671,8 @@
           "description": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 500
               },
               {
                 "type": "null"
@@ -11465,7 +11684,7 @@
           "is_public": {
             "type": "boolean",
             "title": "Is Public",
-            "description": "Public shareability flag",
+            "description": "Public list visibility flag",
             "default": false
           }
         },
@@ -11475,7 +11694,7 @@
           "title"
         ],
         "title": "ListCreateRequest",
-        "description": "Request model for creating a curated list."
+        "description": "Request payload for creating a curated POI list."
       },
       "ListResponse": {
         "properties": {
@@ -11483,13 +11702,13 @@
             "type": "string",
             "format": "uuid",
             "title": "Id",
-            "description": "List unique identifier"
+            "description": "List unique UUID"
           },
           "user_id": {
             "type": "string",
             "format": "uuid",
             "title": "User Id",
-            "description": "Owner user identifier"
+            "description": "Owner user UUID"
           },
           "title": {
             "type": "string",
@@ -11511,20 +11730,20 @@
           "is_public": {
             "type": "boolean",
             "title": "Is Public",
-            "description": "Public shareability flag",
+            "description": "Public visibility flag",
             "default": false
           },
           "created_at": {
             "type": "string",
             "format": "date-time",
             "title": "Created At",
-            "description": "Creation timestamp"
+            "description": "Timezone-aware creation timestamp"
           },
           "updated_at": {
             "type": "string",
             "format": "date-time",
             "title": "Updated At",
-            "description": "Last update timestamp"
+            "description": "Timezone-aware last updated timestamp"
           }
         },
         "additionalProperties": false,
@@ -11537,7 +11756,7 @@
           "updated_at"
         ],
         "title": "ListResponse",
-        "description": "Curated list response model."
+        "description": "Detailed response model for a curated list."
       },
       "ListUpdateRequest": {
         "properties": {
@@ -11545,7 +11764,7 @@
             "anyOf": [
               {
                 "type": "string",
-                "maxLength": 200,
+                "maxLength": 100,
                 "minLength": 1
               },
               {
@@ -11553,19 +11772,20 @@
               }
             ],
             "title": "Title",
-            "description": "List title"
+            "description": "New title"
           },
           "description": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 500
               },
               {
                 "type": "null"
               }
             ],
             "title": "Description",
-            "description": "List description"
+            "description": "New description"
           },
           "is_public": {
             "anyOf": [
@@ -11577,13 +11797,13 @@
               }
             ],
             "title": "Is Public",
-            "description": "Public shareability flag"
+            "description": "Public visibility flag"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "title": "ListUpdateRequest",
-        "description": "Request model for updating a curated list."
+        "description": "Request payload for updating a curated POI list."
       },
       "LoginRequest": {
         "properties": {
@@ -12003,6 +12223,13 @@
             "title": "Lat",
             "description": "Latitude in degrees (WGS-84)"
           },
+          "hero_image_url": {
+            "type": "string",
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Hero Image Url",
+            "description": "Hero photo URL"
+          },
           "parent_poi_id": {
             "anyOf": [
               {
@@ -12068,6 +12295,19 @@
             "title": "Address",
             "description": "Street address"
           },
+          "street_address": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Street Address",
+            "description": "Street address"
+          },
           "city": {
             "anyOf": [
               {
@@ -12080,6 +12320,32 @@
             ],
             "title": "City",
             "description": "City or municipality"
+          },
+          "state_province": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State Province",
+            "description": "State or province"
+          },
+          "postal_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Postal Code",
+            "description": "Postal or ZIP code"
           },
           "country_code": {
             "anyOf": [
@@ -12389,7 +12655,8 @@
         "required": [
           "name",
           "lon",
-          "lat"
+          "lat",
+          "hero_image_url"
         ],
         "title": "POICreateRequest",
         "description": "Request payload for creating a new Point of Interest."
@@ -12540,6 +12807,18 @@
             "title": "Address",
             "description": "Geocoded street address"
           },
+          "street_address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Street Address",
+            "description": "Top-level street address"
+          },
           "city": {
             "anyOf": [
               {
@@ -12551,6 +12830,42 @@
             ],
             "title": "City",
             "description": "City or municipality"
+          },
+          "state_province": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State Province",
+            "description": "State or province"
+          },
+          "postal_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Postal Code",
+            "description": "Postal or ZIP code"
+          },
+          "country": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Country",
+            "description": "Country name"
           },
           "country_code": {
             "type": "string",
@@ -12671,6 +12986,12 @@
             "type": "array",
             "title": "Related Websites",
             "description": "Related external websites (name and url)"
+          },
+          "hero_image_url": {
+            "type": "string",
+            "title": "Hero Image Url",
+            "description": "Hero photo URL",
+            "default": "https://images.unsplash.com/photo-1488646953014-85cb44e25828"
           },
           "image_urls": {
             "items": {
@@ -13009,6 +13330,19 @@
             "title": "Address",
             "description": "Street address"
           },
+          "street_address": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Street Address",
+            "description": "Street address"
+          },
           "city": {
             "anyOf": [
               {
@@ -13021,6 +13355,46 @@
             ],
             "title": "City",
             "description": "City or municipality"
+          },
+          "state_province": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State Province",
+            "description": "State or province"
+          },
+          "postal_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Postal Code",
+            "description": "Postal or ZIP code"
+          },
+          "hero_image_url": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1000,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hero Image Url",
+            "description": "Hero photo URL"
           },
           "country_code": {
             "anyOf": [
